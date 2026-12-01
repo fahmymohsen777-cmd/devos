@@ -119,6 +119,25 @@ export async function prepareTreeSitterTree(tree: SyntaxTree): Promise<void> {
 	}
 }
 
+/**
+ * Release a syntax tree's parse: remove it from the cache and free its
+ * WASM-heap memory via `Tree.delete()`. The scanner calls this once a
+ * file's facts are extracted — a WeakMap alone only releases the JS
+ * wrapper, and in long-lived sessions (`devos watch`, `devos mcp`) the
+ * WASM side would otherwise grow with every rescan (v1.2.1). Safe to
+ * call when nothing was prepared; a later prepare simply re-parses.
+ */
+export function releaseTreeSitterTree(tree: SyntaxTree): void {
+	const parsed = cache.get(tree)
+	if (parsed === undefined) return
+	cache.delete(tree)
+	try {
+		parsed.delete()
+	} catch {
+		// Already freed — releasing is best-effort by design.
+	}
+}
+
 /** The cached tree-sitter parse for a syntax tree, if one was prepared. */
 export function getTreeSitterTree(tree: SyntaxTree): Tree | undefined {
 	return cache.get(tree)

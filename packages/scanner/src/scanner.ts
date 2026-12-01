@@ -67,12 +67,13 @@ import { createMetadataCollector } from "./metadata/index.js"
 import type { MetadataCollector } from "./metadata/index.js"
 
 import { createAstParser } from "./ast/index.js"
-import { prepareTreeSitterTree } from "./ast/tree-sitter.js"
+import { prepareTreeSitterTree, releaseTreeSitterTree } from "./ast/tree-sitter.js"
 import type { AstParser, SyntaxTree } from "./ast/index.js"
 
 import {
 	createImportGraphBuilder,
 	resolveImportEdges,
+	resolvePythonGoImportEdges,
 	createExportGraphBuilder,
 	createSymbolExtractor,
 } from "./graph/index.js"
@@ -951,6 +952,9 @@ export class Scanner {
 							() => exportBuilder.build(record.path, tree),
 							[],
 						)
+						// Facts are extracted; free the tree-sitter parse
+						// (WASM heap) so long sessions do not accumulate it.
+						releaseTreeSitterTree(tree)
 						trySilent(() =>
 							factCache.set({
 								hash: record.hash,
@@ -982,7 +986,11 @@ export class Scanner {
 				// compiler's module resolution (extensions, index files,
 				// tsconfig paths) against the files this scan actually found.
 				const fileSet = new Set(files.map((file) => String(file.path)))
-				const resolvedImports = resolveImportEdges(imports, fileSet, root)
+				const resolvedImports = resolvePythonGoImportEdges(
+					resolveImportEdges(imports, fileSet, root),
+					fileSet,
+					root,
+				)
 
 				return { symbols, imports: resolvedImports, exports: exportsOut }
 			},

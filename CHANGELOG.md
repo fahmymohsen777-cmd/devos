@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.2.1 — 2026-12-02
+
+### Fixed
+- **Python and Go imports now resolve to internal files.** v1.2.0
+  extracted them but left them external (or worse): a Python relative
+  import like `from .utils import helper` was mangled by slash-based
+  path logic into a bogus internal path (`pkg/.utils`) matching no
+  file. Python specifiers are now kept verbatim at extraction, and a
+  dedicated resolution pass internalizes them through the package
+  layout — leading dots as package levels, `module.py` and
+  `package/__init__.py` candidates, absolute dotted imports from the
+  project root. Go imports prefixed by the module path in `go.mod`
+  resolve to the target package's first `.go` file. The Knowledge
+  Graph's import edges — and the one-hop excerpt expansion built on
+  them — now work for Python and Go as they already did for TS/JS.
+- **Tree-sitter parses are released after extraction.** `Tree` objects
+  hold WASM-heap memory that a JS `WeakMap` cannot free; the scanner
+  now calls `releaseTreeSitterTree` once a file's facts are extracted,
+  so long-lived sessions (`watch`, `mcp`) no longer accumulate parse
+  trees across rescans.
+
+### Tests
+- Scanner suite: 125 pass / 0 fail (3 new: Python resolution, Go module
+  resolution, tree-sitter release/re-prepare lifecycle).
+
 ## 1.2.0 — 2026-12-02
 
 ### Scanner — real parsing for Python and Go

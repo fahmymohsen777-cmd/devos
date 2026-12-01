@@ -1,6 +1,6 @@
 {
   "name": "devos-os",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "DevOS \u2014 the AI operating system for software development. Deterministic scanner, knowledge graph, persistent project memory, and minimal secret-free context packs for any LLM.",
   "license": "Apache-2.0",
   "type": "module",

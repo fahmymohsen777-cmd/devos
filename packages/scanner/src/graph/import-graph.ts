@@ -119,7 +119,15 @@ function buildWithTreeSitter(path: FilePath, tree: SyntaxTree): readonly ImportE
 		const { line, column } = treeSitterLineCol(node)
 		out.push({
 			from: path,
-			to: toReference(String(path), specifier),
+			// Python specifiers are dotted names, not paths: they are kept
+			// verbatim as external references here and internalized later
+			// by resolvePythonGoImportEdges, which understands packages.
+			// (Routing them through the slash-based toReference mangled
+			// ".utils" into a bogus "pkg/.utils" path in v1.2.0.)
+			to:
+				tree.language === "python"
+					? { kind: "external", specifier }
+					: toReference(String(path), specifier),
 			provenance: { file: path, stage: "graph", location: { line, column } },
 		})
 	}
@@ -280,4 +288,104 @@ function reconstructSpecifier(from: string, internalPath: string): string | unde
 	const rest = target.slice(common).join("/")
 	if (rest.length === 0) return undefined
 	return ups === 0 ? `./${rest}` : `${"../".repeat(ups)}${rest}`
+}
+
+/* ------------------------------------------------------------------ *
+ * Python / Go internal resolution (v1.2.1)
+ *
+ * The TypeScript resolution pass above cannot help other languages:
+ * Python imports are dotted package names (relative ones lead with
+ * dots), and Go imports are module paths anchored by go.mod. This pass
+ * internalizes an edge only when the target file is in the scanned set,
+ * mirroring the TS pass's contract.
+ * ------------------------------------------------------------------ */
+
+import { readFileSync } from "node:fs"
+
+/** Resolve a Python import specifier to a scanned file, if it is one. */
+function resolvePythonSpecifier(
+	from: string,
+	specifier: string,
+	fileSet: ReadonlySet<string>,
+): string | undefined {
+	const fromDir = from.split("/").slice(0, -1)
+	let base: string[]
+	let rest: string[]
+	if (specifier.startsWith(".")) {
+		const dots = /^\.+/.exec(specifier)?.[0].length ?? 1
+		const tail = specifier.slice(dots)
+		base = fromDir.slice(0, Math.max(0, fromDir.length - (dots - 1)))
+		rest = tail.length > 0 ? tail.split(".") : []
+	} else {
+		base = []
+		rest = specifier.split(".")
+	}
+	const modulePath = [...base, ...rest].join("/")
+	const candidates =
+		rest.length === 0
+			? [`${modulePath}/__init__.py`]
+			: [`${modulePath}.py`, `${modulePath}/__init__.py`]
+	return candidates.find((candidate) => fileSet.has(candidate))
+}
+
+/**
+ * Resolution pass for Python and Go import edges: relative and absolute
+ * Python imports resolve through the package layout (`module.py`,
+ * `package/__init__.py`); Go imports prefixed by the module path from
+ * `go.mod` resolve to the first `.go` file of the target package
+ * directory (deterministic, sorted). Anything that does not land on a
+ * scanned file is returned unchanged.
+ */
+export function resolvePythonGoImportEdges(
+	edges: readonly ImportEdge[],
+	fileSet: ReadonlySet<string>,
+	root: string,
+): readonly ImportEdge[] {
+	let goModule: string | undefined
+	let goModuleRead = false
+	const loadGoModule = (): string | undefined => {
+		if (!goModuleRead) {
+			goModuleRead = true
+			try {
+				const text = readFileSync(path.join(root, "go.mod"), "utf8")
+				goModule = /^module\s+(\S+)/m.exec(text)?.[1]
+			} catch {
+				goModule = undefined
+			}
+		}
+		return goModule
+	}
+
+	return edges.map((edge) => {
+		if (edge.to.kind !== "external") return edge
+		const from = String(edge.from)
+		const specifier = edge.to.specifier
+		if (from.endsWith(".py")) {
+			const resolved = resolvePythonSpecifier(from, specifier, fileSet)
+			return resolved === undefined
+				? edge
+				: { ...edge, to: { kind: "internal", path: resolved as FilePath } as ModuleReference }
+		}
+		if (from.endsWith(".go")) {
+			const module = loadGoModule()
+			if (module !== undefined && specifier.startsWith(`${module}/`)) {
+				const dir = specifier.slice(module.length + 1)
+				const target = [...fileSet]
+					.filter(
+						(file) =>
+							file.startsWith(`${dir}/`) &&
+							file.endsWith(".go") &&
+							!file.slice(dir.length + 1).includes("/"),
+					)
+					.sort()[0]
+				if (target !== undefined) {
+					return {
+						...edge,
+						to: { kind: "internal", path: target as FilePath } as ModuleReference,
+					}
+				}
+			}
+		}
+		return edge
+	})
 }
