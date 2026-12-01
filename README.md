@@ -87,9 +87,13 @@ Bring your own key; set any combination and the router picks by policy (default:
 | `ANTHROPIC_API_KEY` (+ `ANTHROPIC_MODEL`) | Anthropic Claude (native Messages API) |
 | `GEMINI_API_KEY` / `GOOGLE_API_KEY` (+ `GEMINI_MODEL`) | Google Gemini (native) |
 
+Routing uses built-in cost/latency estimates per provider; override them with `DEVOS_ROUTING_META` (JSON keyed by provider id or vendor, e.g. `{"anthropic":{"costPer1kTokens":0.003,"typicalLatencyMs":900}}`). Transient provider failures (network errors, HTTP 429/5xx) are retried twice with backoff before the pack fallback applies.
+
 ## Plugins
 
 Drop a folder into `.devos/plugins/<name>/` with a `plugin.json` manifest and an ESM entry module; `devos plugins <path>` loads and activates it behind a least-privilege permission gate (a plugin only gets the permissions the host grants via `DEVOS_PLUGIN_PERMISSIONS`). See `examples/hello-plugin/`.
+
+> **Plugin security note:** the permission gate controls what the host *hands* a plugin, but plugins currently run **in-process with the CLI's own privileges — there is no sandbox yet**. Only install plugins you trust, as you would a shell script. Sandboxing is planned behind the same plugin contract.
 
 ## Architecture
 

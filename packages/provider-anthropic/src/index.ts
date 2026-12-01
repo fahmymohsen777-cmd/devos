@@ -50,7 +50,7 @@ export class AnthropicProvider implements ProviderAdapter {
 		this.#apiKey = options.apiKey
 		this.#baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "")
 		this.#model = options.model ?? DEFAULT_MODEL
-		this.#maxTokens = options.maxTokens ?? 1024
+		this.#maxTokens = options.maxTokens ?? 4096
 		this.#fetch = options.fetchImpl ?? globalThis.fetch
 		this.#provider = {
 			id: options.providerId ?? (`provider_anthropic_${this.#model}` as ProviderId),

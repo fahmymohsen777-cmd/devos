@@ -192,3 +192,37 @@ test("tree-sitter lifecycle: release frees the parse and re-prepare restores it"
 	assert.ok(names.includes("real_fn"))
 	releaseTreeSitterTree(tree)
 })
+
+test("python resolver tries the src/ layout base for absolute imports", () => {
+	const fileSet = new Set(["src/main.py", "src/pkg/core.py"])
+	const resolved = resolvePythonGoImportEdges(
+		[edge("src/main.py", "pkg.core")],
+		fileSet,
+		"/nonexistent-root",
+	)
+	assert.equal(resolved[0]?.to.kind, "internal")
+	if (resolved[0]?.to.kind === "internal") {
+		assert.equal(resolved[0].to.path, "src/pkg/core.py")
+	}
+})
+
+test("go resolver prefers a package file over a *_test.go file", async () => {
+	const root = await mkdtemp(path.join(tmpdir(), "devos-go2-"))
+	await writeFile(path.join(root, "go.mod"), "module example.com/app\n", "utf8")
+	const withReal = resolvePythonGoImportEdges(
+		[edge("main.go", "example.com/app/util")],
+		new Set(["main.go", "util/a_test.go", "util/util.go"]),
+		root,
+	)
+	assert.equal(withReal[0]?.to.kind, "internal")
+	if (withReal[0]?.to.kind === "internal") assert.equal(withReal[0].to.path, "util/util.go")
+	const onlyTest = resolvePythonGoImportEdges(
+		[edge("main.go", "example.com/app/util")],
+		new Set(["main.go", "util/a_test.go"]),
+		root,
+	)
+	assert.equal(onlyTest[0]?.to.kind, "internal")
+	if (onlyTest[0]?.to.kind === "internal") {
+		assert.equal(onlyTest[0].to.path, "util/a_test.go")
+	}
+})

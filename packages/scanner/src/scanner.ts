@@ -397,10 +397,138 @@ const NOOP_LOGGER: ScannerLogger = {
 	error() {},
 }
 
+
+/** The package name at the head of a Python requirement specifier. */
+function pythonRequirementName(spec: string): string | undefined {
+	let s = spec.trim()
+	if (s === "" || s.startsWith("#") || s.startsWith("-")) return undefined
+	if (s.includes("://")) return undefined // VCS / direct-URL installs carry no bare name
+	s = (s.split("#")[0] ?? "").split(";")[0]?.trim() ?? ""
+	const match = /^([A-Za-z0-9._-]+)/.exec(s)
+	return match?.[1]
+}
+
+/** Dependency names from a requirements.txt body. */
+function parseRequirementsTxt(text: string): string[] {
+	const names: string[] = []
+	for (const line of text.split(/\r?\n/)) {
+		const name = pythonRequirementName(line)
+		if (name !== undefined) names.push(name)
+	}
+	return names
+}
+
+/** The `]` closing a TOML array that starts at `start`, skipping quoted strings. */
+function tomlArrayEnd(text: string, start: number): number {
+	let depth = 0
+	let quote: string | undefined
+	for (let i = start; i < text.length; i++) {
+		const ch = text[i] as string
+		if (quote !== undefined) {
+			if (ch === quote) quote = undefined
+			continue
+		}
+		if (ch === '"' || ch === "'") quote = ch
+		else if (ch === "[") depth++
+		else if (ch === "]") {
+			depth--
+			if (depth === 0) return i
+		}
+	}
+	return -1
+}
+
+/** Quoted strings inside the TOML array whose `[` is at `start`. */
+function tomlArrayStrings(text: string, start: number): string[] {
+	const end = tomlArrayEnd(text, start)
+	if (end === -1) return []
+	const body = text.slice(start + 1, end)
+	const out: string[] = []
+	const pattern = /"([^"]*)"|'([^']*)'/g
+	let match: RegExpExecArray | null
+	while ((match = pattern.exec(body)) !== null) out.push(match[1] ?? match[2] ?? "")
+	return out
+}
+
 /**
- * Default dependency discovery: read every package.json manifest among the
- * scanned files and flatten its dependency sections into records. Manifests
- * that cannot be read or parsed are skipped (fail-soft), never fatal.
+ * Dependency names from a pyproject.toml body: `[project] dependencies`
+ * (runtime), `[project.optional-dependencies]` groups (optional) and
+ * PEP 735 `[dependency-groups]` (development). A deliberately small,
+ * fail-soft reader — not a general TOML parser.
+ */
+function parsePyprojectToml(
+	text: string,
+): Array<{ name: string; kind: DependencyKind }> {
+	const out: Array<{ name: string; kind: DependencyKind }> = []
+	const sectionPattern = /^\[([^\]]+)\]\s*$/gm
+	const sections: Array<{ name: string; start: number; end: number }> = []
+	let match: RegExpExecArray | null
+	while ((match = sectionPattern.exec(text)) !== null) {
+		sections.push({
+			name: (match[1] as string).trim(),
+			start: match.index + match[0].length,
+			end: text.length,
+		})
+	}
+	for (let i = 0; i < sections.length; i++) {
+		const next = sections[i + 1]
+		if (next !== undefined) (sections[i] as { end: number }).end = next.start
+	}
+	const collect = (
+		sectionName: string,
+		keyPattern: RegExp,
+		kind: DependencyKind,
+	): void => {
+		const section = sections.find((s) => s.name === sectionName)
+		if (section === undefined) return
+		const body = text.slice(section.start, section.end)
+		let keyMatch: RegExpExecArray | null
+		while ((keyMatch = keyPattern.exec(body)) !== null) {
+			const arrayStart = body.indexOf("[", keyMatch.index)
+			if (arrayStart === -1) continue
+			for (const spec of tomlArrayStrings(body, arrayStart)) {
+				const name = pythonRequirementName(spec)
+				if (name !== undefined) out.push({ name, kind })
+			}
+		}
+	}
+	collect("project", /^\s*dependencies\s*=/gm, "runtime")
+	collect("project.optional-dependencies", /^\s*[A-Za-z0-9_-]+\s*=/gm, "optional")
+	collect("dependency-groups", /^\s*[A-Za-z0-9_-]+\s*=/gm, "development")
+	return out
+}
+
+/** Module paths from a go.mod body's require directives (block or single-line). */
+function parseGoMod(text: string): string[] {
+	const names: string[] = []
+	let inBlock = false
+	for (const rawLine of text.split(/\r?\n/)) {
+		const line = rawLine.trim()
+		if (inBlock) {
+			if (line === ")") inBlock = false
+			else if (line !== "" && !line.startsWith("//")) {
+				const name = line.split(/\s+/)[0]
+				if (name !== undefined && name !== "") names.push(name)
+			}
+			continue
+		}
+		if (/^require\s*\($/.test(line)) {
+			inBlock = true
+			continue
+		}
+		const single = /^require\s+(\S+)\s+\S+/.exec(line)
+		if (single?.[1] !== undefined) names.push(single[1])
+	}
+	return names
+}
+
+/**
+ * Default dependency discovery: flatten the dependency declarations of
+ * every manifest among the scanned files into records — package.json
+ * sections for JavaScript/TypeScript, requirements.txt and
+ * pyproject.toml for Python, go.mod require directives for Go (v1.3).
+ * Manifests that cannot be read or parsed are skipped (fail-soft),
+ * never fatal.
  */
 async function discoverDependenciesFromManifests(
 	files: readonly FileRecord[],
@@ -414,12 +542,42 @@ async function discoverDependenciesFromManifests(
 	]
 	const out: DependencyRecord[] = []
 	const seen = new Set<string>()
+	const add = (name: string, kind: DependencyKind, file: FileRecord): void => {
+		const key = `${name}|${kind}`
+		if (seen.has(key)) return
+		seen.add(key)
+		out.push({ name, kind, provenance: { file: file.path, stage: "dependencies" } })
+	}
 	for (const file of files) {
 		const base = file.path.split("/").pop() ?? ""
-		if (base !== "package.json") continue
+		if (
+			base !== "package.json" &&
+			base !== "requirements.txt" &&
+			base !== "pyproject.toml" &&
+			base !== "go.mod"
+		) {
+			continue
+		}
+		let text: string
+		try {
+			text = await readFile(path.join(projectRoot, file.path), "utf8")
+		} catch {
+			continue
+		}
+		if (base === "requirements.txt") {
+			for (const name of parseRequirementsTxt(text)) add(name, "runtime", file)
+			continue
+		}
+		if (base === "pyproject.toml") {
+			for (const dep of parsePyprojectToml(text)) add(dep.name, dep.kind, file)
+			continue
+		}
+		if (base === "go.mod") {
+			for (const name of parseGoMod(text)) add(name, "runtime", file)
+			continue
+		}
 		let parsed: unknown
 		try {
-			const text = await readFile(path.join(projectRoot, file.path), "utf8")
 			parsed = JSON.parse(text)
 		} catch {
 			continue
@@ -430,14 +588,7 @@ async function discoverDependenciesFromManifests(
 			const deps = manifest[section]
 			if (deps === null || typeof deps !== "object") continue
 			for (const name of Object.keys(deps as Record<string, unknown>).sort()) {
-				const key = `${name}|${kind}`
-				if (seen.has(key)) continue
-				seen.add(key)
-				out.push({
-					name,
-					kind,
-					provenance: { file: file.path, stage: "dependencies" },
-				})
+				add(name, kind, file)
 			}
 		}
 	}

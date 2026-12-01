@@ -27,7 +27,9 @@ import { OpenAiProvider } from "@devos/provider-openai"
 import { AnthropicProvider } from "@devos/provider-anthropic"
 import { GeminiProvider } from "@devos/provider-gemini"
 import type { ProviderAdapter } from "@devos/provider-sdk"
-import { isErr } from "@devos/kernel"
+import { isErr, isOk } from "@devos/kernel"
+import type { Result } from "@devos/kernel"
+import type { ProviderResponse } from "@devos/provider-sdk"
 
 /** Directory durable snapshots live in (override with DEVOS_STORAGE_DIR). */
 export function storageDirectory(): string {
@@ -102,9 +104,78 @@ export function routingMetaFor(adapter: ProviderAdapter): {
 	typicalLatencyMs: number
 } {
 	const id = String(adapter.describe().id)
-	if (id.includes("anthropic")) return ROUTING_META.anthropic
-	if (id.includes("gemini")) return ROUTING_META.gemini
-	return ROUTING_META.openai
+	const base = id.includes("anthropic")
+		? ROUTING_META.anthropic
+		: id.includes("gemini")
+			? ROUTING_META.gemini
+			: ROUTING_META.openai
+	// v1.3: DEVOS_ROUTING_META (JSON) can override the built-in estimates,
+	// keyed by full provider id or by vendor ("anthropic", ...). Invalid
+	// JSON or shapes are ignored — routing never fails over metadata.
+	const raw = process.env["DEVOS_ROUTING_META"]
+	if (raw === undefined || raw.trim() === "") return base
+	try {
+		const parsed = JSON.parse(raw) as Record<
+			string,
+			{ costPer1kTokens?: unknown; typicalLatencyMs?: unknown } | undefined
+		>
+		const vendor = id.includes("anthropic")
+			? "anthropic"
+			: id.includes("gemini")
+				? "gemini"
+				: "openai"
+		const override = parsed[id] ?? parsed[vendor]
+		if (override === undefined) return base
+		return {
+			costPer1kTokens:
+				typeof override.costPer1kTokens === "number"
+					? override.costPer1kTokens
+					: base.costPer1kTokens,
+			typicalLatencyMs:
+				typeof override.typicalLatencyMs === "number"
+					? override.typicalLatencyMs
+					: base.typicalLatencyMs,
+		}
+	} catch {
+		return base
+	}
+}
+
+/**
+ * Whether a provider error is worth retrying (v1.3): network-level
+ * failures and HTTP 429 / 5xx are transient; auth, validation and other
+ * 4xx failures are not — retrying them only adds latency.
+ */
+export function isTransientProviderError(error: {
+	kind: string
+	message: string
+}): boolean {
+	if (error.kind !== "unavailable") return false
+	const status = /HTTP (\d{3})/.exec(error.message)?.[1]
+	if (status === undefined) return true // no HTTP response: network failure
+	const code = Number(status)
+	return code === 429 || code >= 500
+}
+
+/**
+ * Send with bounded retries on transient failures (v1.3): up to two
+ * extra attempts with growing delays. The final result — success or
+ * the last error — is returned as-is.
+ */
+export async function sendWithRetry(
+	adapter: ProviderAdapter,
+	request: { capability: string; pack: import("@devos/domain").ContextPack },
+	delaysMs: readonly number[] = [300, 900],
+): Promise<Result<ProviderResponse>> {
+	let attempt = 0
+	for (;;) {
+		const result = await adapter.send(request)
+		if (isOk(result)) return result
+		const delay = delaysMs[attempt]
+		if (delay === undefined || !isTransientProviderError(result.error)) return result
+		attempt++
+		await new Promise((resolve) => setTimeout(resolve, delay))
+	}
 }
 
 /**
@@ -148,10 +219,12 @@ export async function sendWithRouting(
 		pack,
 	})
 	if (isErr(decision)) return undefined
-	const adapter =
-		adapters.find((a) => a.describe().id === decision.value.providerId) ?? adapters[0]
+	const adapter = adapters.find((a) => a.describe().id === decision.value.providerId)
+	// v1.3: no silent fallback to an arbitrary adapter — if the router's
+	// chosen provider has no adapter, the caller's pack fallback applies,
+	// exactly as when routing itself fails.
 	if (adapter === undefined) return undefined
-	const sent = await adapter.send({ capability: "completion", pack })
+	const sent = await sendWithRetry(adapter, { capability: "completion", pack })
 	return isErr(sent) ? undefined : sent.value
 }
 

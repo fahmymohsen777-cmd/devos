@@ -60,3 +60,14 @@ test("MemoryStorage round-trips without touching disk", async () => {
 	assert.equal(loaded.ok, true)
 	if (loaded.ok) assert.equal(loaded.value.value.v, 1)
 })
+
+test("concurrent saves to one key serialize: the last writer wins intact (v1.3)", async () => {
+	const dir = await mkdtemp(path.join(tmpdir(), "devos-storage-"))
+	const storage = new FileStorage(dir)
+	const saves = Array.from({ length: 12 }, (_, i) => storage.save("k", { n: i }))
+	const results = await Promise.all(saves)
+	assert.ok(results.every((r) => r.ok))
+	const loaded = await storage.load<{ n: number }>("k")
+	assert.ok(loaded.ok)
+	if (loaded.ok) assert.equal(loaded.value.value.n, 11)
+})

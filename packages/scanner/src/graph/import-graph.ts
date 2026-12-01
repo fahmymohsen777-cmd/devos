@@ -321,10 +321,18 @@ function resolvePythonSpecifier(
 		rest = specifier.split(".")
 	}
 	const modulePath = [...base, ...rest].join("/")
-	const candidates =
+	// Absolute imports resolve from the project root; projects using the
+	// src/ layout keep packages under src/, so that base is tried second
+	// (v1.3). Relative imports already carry their base in `base`.
+	const modulePaths =
+		specifier.startsWith(".") || modulePath.startsWith("src/")
+			? [modulePath]
+			: [modulePath, `src/${modulePath}`]
+	const candidates = modulePaths.flatMap((candidatePath) =>
 		rest.length === 0
-			? [`${modulePath}/__init__.py`]
-			: [`${modulePath}.py`, `${modulePath}/__init__.py`]
+			? [`${candidatePath}/__init__.py`]
+			: [`${candidatePath}.py`, `${candidatePath}/__init__.py`],
+	)
 	return candidates.find((candidate) => fileSet.has(candidate))
 }
 
@@ -370,14 +378,18 @@ export function resolvePythonGoImportEdges(
 			const module = loadGoModule()
 			if (module !== undefined && specifier.startsWith(`${module}/`)) {
 				const dir = specifier.slice(module.length + 1)
-				const target = [...fileSet]
+				const inPackage = [...fileSet]
 					.filter(
 						(file) =>
 							file.startsWith(`${dir}/`) &&
 							file.endsWith(".go") &&
 							!file.slice(dir.length + 1).includes("/"),
 					)
-					.sort()[0]
+					.sort()
+				// Prefer a real package file over a *_test.go file; a test
+				// file is chosen only when it is all the package has (v1.3).
+				const target =
+					inPackage.find((file) => !file.endsWith("_test.go")) ?? inPackage[0]
 				if (target !== undefined) {
 					return {
 						...edge,

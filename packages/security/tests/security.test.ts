@@ -78,3 +78,15 @@ test("risk assessment flags destructive actions as high", async () => {
 	const low = await engine.assessRisk("read the readme file")
 	assert.equal(low.ok && low.value.level, "low")
 })
+
+test("assessRisk: text work is low, state mutations are medium (v1.3)", async () => {
+	const engine = new SecurityEngine()
+	const summary = await engine.assessRisk("write a summary of the meeting")
+	assert.equal(summary.ok ? summary.value.level : "?", "low")
+	assert.equal(summary.ok ? summary.value.requiresApproval : true, false)
+	const file = await engine.assessRisk("write the config file")
+	assert.equal(file.ok ? file.value.level : "?", "medium")
+	assert.equal(file.ok ? file.value.requiresApproval : false, true)
+	const publish = await engine.assessRisk("publish the release")
+	assert.equal(publish.ok ? publish.value.level : "?", "medium")
+})

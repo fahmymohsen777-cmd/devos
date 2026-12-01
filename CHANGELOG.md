@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.3.0 — 2026-12-02
+
+### Added
+- **Dependency discovery for Python and Go.** The scanner's dependency
+  stage now reads `requirements.txt` (names, with extras/markers
+  stripped; option lines and VCS URLs skipped), `pyproject.toml`
+  (`[project] dependencies` as runtime, optional-dependency groups as
+  optional, PEP 735 dependency-groups as development) and `go.mod`
+  require directives (single-line and block), alongside package.json.
+  Polyglot projects get a complete dependency graph.
+- **Provider retries.** Sends retry transient failures — network
+  errors and HTTP 429/5xx — up to twice with backoff (300ms, 900ms).
+  Auth, validation and other 4xx failures are not retried.
+- **Routing metadata overrides.** `DEVOS_ROUTING_META` (JSON, keyed by
+  provider id or vendor) overrides the built-in cost/latency estimates
+  used by routing policies; invalid values are ignored.
+
+### Fixed
+- **Python `src/` layout resolution.** Absolute imports in src-layout
+  projects now resolve (`import pkg.core` finds `src/pkg/core.py`);
+  the resolver tries the project root, then the `src/` base.
+- **Go package pick.** Internal import resolution prefers a real
+  package file over a `*_test.go` file in the target directory.
+- **Risk assessment precision.** `assessRisk` matches on word
+  boundaries and verb+target patterns: "write a summary" is low-risk
+  text work, while "write the config file" still requires approval.
+- **No silent provider fallback.** When the router's chosen provider
+  has no matching adapter, `ask`/`mcp` now fall back to the pack
+  itself instead of silently sending through an arbitrary adapter.
+- **FileStorage write serialization.** Concurrent saves to the same
+  key are queued per key, so writers sharing a temp filename cannot
+  interleave; the last writer wins, intact.
+
+### Changed
+- Anthropic adapter default `maxTokens` raised from 1024 to 4096.
+
+### Docs
+- README: explicit plugin security note — plugins run in-process with
+  the CLI's privileges; no sandbox yet; install only trusted plugins.
+
+### Tests
+- Scanner suite: 131 pass / 0 fail (6 new: dependency discovery ×4,
+  src-layout resolution, Go test-file preference). Security 9,
+  storage 6, CLI 8 (4 new composition tests: retry, transient
+  classification, routing-meta overrides). All suites run in CI.
+
 ## 1.2.1 — 2026-12-02
 
 ### Fixed

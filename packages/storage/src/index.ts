@@ -66,6 +66,9 @@ export class MemoryStorage implements StoragePort {
  */
 export class FileStorage implements StoragePort {
 	readonly #dir: string
+	/** Per-key tails serializing saves (v1.3): two saves for one key share
+	 * a temp filename, so concurrent writers must not interleave. */
+	readonly #writeTails = new Map<string, Promise<unknown>>()
 
 	constructor(dir: string) {
 		this.#dir = dir
@@ -77,6 +80,20 @@ export class FileStorage implements StoragePort {
 	}
 
 	async save<T>(key: string, value: T): Promise<Result<Snapshot<T>>> {
+		const previous = this.#writeTails.get(key) ?? Promise.resolve()
+		const run = previous.then(() => this.#persist(key, value))
+		const tail: Promise<unknown> = run.then(
+			() => undefined,
+			() => undefined,
+		)
+		this.#writeTails.set(key, tail)
+		void tail.then(() => {
+			if (this.#writeTails.get(key) === tail) this.#writeTails.delete(key)
+		})
+		return run
+	}
+
+	async #persist<T>(key: string, value: T): Promise<Result<Snapshot<T>>> {
 		const snapshot: Snapshot<T> = Object.freeze({
 			key,
 			value,

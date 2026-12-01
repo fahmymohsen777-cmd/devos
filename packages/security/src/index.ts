@@ -81,7 +81,26 @@ function redactHighEntropyTokens(text: string): string {
 }
 
 const HIGH_RISK = ["delete", "rm -rf", "drop", "force push", "credential"]
-const MEDIUM_RISK = ["write", "overwrite", "push", "publish", "install"]
+/** Mutations that are state-changing wherever they appear. */
+const MEDIUM_RISK = ["overwrite", "push", "publish", "install"]
+/**
+ * Weaker verbs (v1.3): on their own they also describe harmless text
+ * work ("write a summary"), so they count as mutations only when the
+ * action also names a state-bearing target. Matching is on word
+ * boundaries throughout — the v1.2 substring match flagged any action
+ * merely containing a needle ("write" inside "writer's summary").
+ */
+const MUTATION_VERBS = ["write", "create", "update", "edit", "save"]
+const MUTATION_TARGETS = [
+	"file", "code", "config", "database", "db", "record", "repo",
+	"repository", "branch", "directory", "folder", "script", "source",
+	"disk", "storage", "table",
+]
+
+function containsPhrase(text: string, phrase: string): boolean {
+	const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+	return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`).test(text)
+}
 
 export class SecurityEngine implements SecurityPort {
 	redactSecrets(text: string): Promise<Result<string>> {
@@ -98,10 +117,14 @@ export class SecurityEngine implements SecurityPort {
 		const reasons: string[] = []
 		let level: RiskLevel = "none"
 
-		if (HIGH_RISK.some((needle) => normalized.includes(needle))) {
+		if (HIGH_RISK.some((needle) => containsPhrase(normalized, needle))) {
 			level = "high"
 			reasons.push("Action matches a destructive or credential-touching pattern.")
-		} else if (MEDIUM_RISK.some((needle) => normalized.includes(needle))) {
+		} else if (
+			MEDIUM_RISK.some((needle) => containsPhrase(normalized, needle)) ||
+			(MUTATION_VERBS.some((verb) => containsPhrase(normalized, verb)) &&
+				MUTATION_TARGETS.some((target) => containsPhrase(normalized, target)))
+		) {
 			level = "medium"
 			reasons.push("Action mutates state.")
 		} else {
