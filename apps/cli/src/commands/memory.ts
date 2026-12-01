@@ -2,9 +2,10 @@
  * `devos remember <path> "<note>"` and `devos recall <path> [query]` — the
  * persistent Project Memory surface.
  *
- * Both commands identify the project by its stable fingerprint id, so a note
- * remembered in one run is recalled in any later run: MemoryService persists
- * through the FileStorage boundary wired in the composition root.
+ * Both commands identify the project by its stable id (persisted in
+ * `.devos/project.json` since v1.1 — never by content fingerprint, so edits
+ * cannot orphan memory), and MemoryService persists through the FileStorage
+ * boundary wired in the composition root.
  */
 
 import type { Command } from "commander"
@@ -16,7 +17,7 @@ import { isErr } from "@devos/kernel"
 import { buildEngine } from "../composition.js"
 import { CliError, EXIT, Logger, color } from "../utils/index.js"
 import { runScan } from "./scan.js"
-import { stableProjectId } from "./project-id.js"
+import { resolveProjectIdWithMigration } from "./project-id.js"
 
 const KINDS: readonly MemoryKind[] = ["decision", "convention", "correction", "preference"]
 
@@ -42,8 +43,12 @@ export function registerMemoryCommands(program: Command, logger: Logger): void {
 			const level = Number.isFinite(parsed) ? Math.min(1, Math.max(0, parsed)) : 0.9
 
 			const result = await runScan(targetPath, {}, logger)
-			const projectId = stableProjectId(String(result.projectFingerprint.hash))
 			const engine = buildEngine()
+			const projectId = await resolveProjectIdWithMigration(
+				targetPath,
+				String(result.projectFingerprint.hash),
+				engine.dependencies.storage,
+			)
 			const saved = await engine.dependencies.memory.remember({
 				projectId,
 				record: {
@@ -69,8 +74,12 @@ export function registerMemoryCommands(program: Command, logger: Logger): void {
 		.option("--json", "emit the records as JSON on stdout")
 		.action(async (targetPath: string, query: string | undefined, options: { json?: boolean }) => {
 			const result = await runScan(targetPath, {}, logger)
-			const projectId = stableProjectId(String(result.projectFingerprint.hash))
 			const engine = buildEngine()
+			const projectId = await resolveProjectIdWithMigration(
+				targetPath,
+				String(result.projectFingerprint.hash),
+				engine.dependencies.storage,
+			)
 			const recalled = await engine.dependencies.memory.recall({
 				projectId,
 				...(query !== undefined ? { query } : {}),

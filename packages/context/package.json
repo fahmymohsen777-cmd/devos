@@ -1,7 +1,7 @@
 {
   "name": "@devos/context",
   "version": "1.0.0",
-  "description": "DevOS context capability — the Context Compiler that assembles minimal, secret-free Context Packs and computes the Context Score (AI_CONTEXT_ENGINE).",
+  "description": "DevOS context capability \u2014 the Context Compiler that assembles minimal, secret-free Context Packs and computes the Context Score (AI_CONTEXT_ENGINE).",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -17,12 +17,16 @@
   ],
   "scripts": {
     "build": "tsc -b",
-    "clean": "tsc -b --clean"
+    "clean": "tsc -b --clean",
+    "test": "node --import tsx/esm --test tests/*.test.ts"
   },
   "dependencies": {
     "@devos/contracts": "*",
     "@devos/domain": "*",
     "@devos/kernel": "*",
     "gpt-tokenizer": "^4.1.2"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.1"
   }
 }

@@ -1,7 +1,7 @@
 {
   "name": "devos-os",
-  "version": "1.0.0",
-  "description": "DevOS — the AI operating system for software development. Deterministic scanner, knowledge graph, persistent project memory, and minimal secret-free context packs for any LLM.",
+  "version": "1.1.0",
+  "description": "DevOS \u2014 the AI operating system for software development. Deterministic scanner, knowledge graph, persistent project memory, and minimal secret-free context packs for any LLM.",
   "license": "Apache-2.0",
   "type": "module",
   "bin": {
@@ -29,5 +29,8 @@
     "type": "git",
     "url": "git+https://github.com/fahmymohsen777-cmd/devos.git"
   },
-  "homepage": "https://github.com/fahmymohsen777-cmd/devos#readme"
+  "homepage": "https://github.com/fahmymohsen777-cmd/devos#readme",
+  "dependencies": {
+    "typescript": "^5.9.3"
+  }
 }

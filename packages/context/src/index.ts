@@ -6,8 +6,15 @@
  * enforces the caller's token budget, and scores how sufficient the selected
  * context is. Knowledge and Memory are consumed *through their contracts*, so
  * the compiler never depends on their implementations. Secrets are guaranteed
- * removed — the compiler only ever assembles already-derived, secret-free facts
- * (labels, summaries), and the core re-verifies the guarantee on the way out.
+ * removed — the core re-verifies the guarantee on the way out by re-running
+ * the security port's redaction over the assembled pack.
+ *
+ * v1.1 upgrades:
+ *  - When the caller supplies a `readFile` reader, the pack carries real code
+ *    excerpts — windows around task-relevant lines — from the highest-ranked
+ *    files, expanded one hop along the import graph, not just names.
+ *  - Fragments that do not fit the budget are trimmed line-by-line instead
+ *    of being dropped whole.
  */
 
 import type {
@@ -19,6 +26,7 @@ import type {
 import type {
 	ContextPack,
 	ContextPackId,
+	KnowledgeGraph,
 	KnowledgeNode,
 	MemoryRecord,
 } from "@devos/domain"
@@ -51,6 +59,10 @@ function estimateTokens(text: string): number {
 
 /** Cap on symbol/file lines in a pack, so big graphs enrich rather than flood. */
 const MAX_FACT_LINES = 120
+/** Files whose code is excerpted into the pack (primaries + import neighbors). */
+const MAX_SNIPPET_FILES = 8
+/** Share of the budget code excerpts may occupy at most. */
+const SNIPPET_BUDGET_SHARE = 0.55
 
 export class ContextCompiler implements ContextPort {
 	readonly #defaultTokenBudget: number
@@ -79,7 +91,9 @@ export class ContextCompiler implements ContextPort {
 		if (this.#knowledge !== undefined) {
 			const graph = await this.#knowledge.query({ projectId: request.projectId })
 			if (!isErr(graph) && graph.value.nodes.length > 0) {
-				candidates.push(buildKnowledgeFragment(graph.value.nodes, request.task))
+				candidates.push(
+					await buildKnowledgeFragment(graph.value, request.task, request.readFile, budget),
+				)
 			}
 		}
 
@@ -96,15 +110,24 @@ export class ContextCompiler implements ContextPort {
 			}
 		}
 
-		// 2. Select fragments greedily until the token budget is reached. The task
-		//    fragment is always included; extras are added only if they fit.
+		// 2. Select fragments until the token budget is reached. The task
+		//    fragment is always included whole; a later fragment that does not
+		//    fit is trimmed line-by-line into the remaining budget rather
+		//    than dropped entirely (v1.1).
 		const selected: string[] = []
-		let runningTokens = 0
 		for (const fragment of candidates) {
+			if (selected.length === 0) {
+				selected.push(fragment)
+				continue
+			}
 			const projected = estimateTokens([...selected, fragment].join("\n\n"))
-			if (selected.length > 0 && projected > budget) continue
-			selected.push(fragment)
-			runningTokens = projected
+			if (projected <= budget) {
+				selected.push(fragment)
+				continue
+			}
+			const remaining = budget - estimateTokens(selected.join("\n\n"))
+			const trimmed = trimFragmentToBudget(fragment, remaining)
+			if (trimmed !== undefined) selected.push(trimmed)
 		}
 
 		const content = selected.join("\n\n")
@@ -125,9 +148,30 @@ export class ContextCompiler implements ContextPort {
 			contextScore,
 			secretsRedacted: true,
 		}
-		void runningTokens
 		return ok(pack)
 	}
+}
+
+/**
+ * Keep whole lines of a fragment until the token ceiling is hit, marking the
+ * cut. Returns undefined when the remaining budget is too small to carry
+ * anything meaningful.
+ */
+function trimFragmentToBudget(fragment: string, maxTokens: number): string | undefined {
+	if (maxTokens < 40) return undefined
+	const marker = "… (trimmed to the token budget)"
+	const lines = fragment.split("\n")
+	const kept: string[] = []
+	let used = estimateTokens(marker) + 1
+	for (const line of lines) {
+		const cost = estimateTokens(line) + 1
+		if (used + cost > maxTokens) break
+		kept.push(line)
+		used += cost
+	}
+	if (kept.length === 0) return undefined
+	if (kept.length < lines.length) kept.push(marker)
+	return kept.join("\n")
 }
 
 function byConfidenceThenLabel(a: KnowledgeNode, b: KnowledgeNode): number {
@@ -141,20 +185,35 @@ function clamp01(value: number): number {
 	return value
 }
 
+function taskTerms(task: string): string[] {
+	return task
+		.toLowerCase()
+		.split(/[^a-z0-9_]+/)
+		.filter((term) => term.length >= 3)
+}
+
+/** The file a symbol node belongs to, from its "name (kind) in file" label. */
+function symbolFile(label: string): string | undefined {
+	const marker = label.lastIndexOf(" in ")
+	return marker === -1 ? undefined : label.slice(marker + 4)
+}
+
 /**
  * Render the knowledge graph as a pack fragment. Concept/dependency nodes are
  * always listed; file/symbol facts are ranked by relevance to the task text
  * (then confidence, then label) and capped, with a totals line so the model
- * knows the project's true scale even when the listing is trimmed.
+ * knows the project's true scale even when the listing is trimmed. When a
+ * `readFile` reader is supplied, real code excerpts from the top-ranked
+ * files and their one-hop import neighbors follow the listing.
  */
-function buildKnowledgeFragment(
-	nodes: readonly KnowledgeNode[],
+async function buildKnowledgeFragment(
+	graph: KnowledgeGraph,
 	task: string,
-): string {
-	const terms = task
-		.toLowerCase()
-		.split(/[^a-z0-9_]+/)
-		.filter((term) => term.length >= 3)
+	readFile: CompileContextRequest["readFile"],
+	budget: number,
+): Promise<string> {
+	const nodes = graph.nodes
+	const terms = taskTerms(task)
 	const relevance = (node: KnowledgeNode): number => {
 		const label = node.label.toLowerCase()
 		let score = 0
@@ -189,5 +248,152 @@ function buildKnowledgeFragment(
 				`- (${node.kind}) ${node.label} · confidence ${node.confidence.toFixed(2)}`,
 		),
 	]
+
+	if (readFile !== undefined) {
+		const excerpts = await buildExcerpts(graph, terms, readFile, budget)
+		if (excerpts.length > 0) lines.push("", "## Code excerpts", ...excerpts)
+	}
 	return lines.join("\n")
+}
+
+/**
+ * Pick the files whose code matters for this task: score file nodes by task
+ * terms in the path plus matching symbols they contain, take the best few,
+ * then expand one hop along import edges (either direction — imports and
+ * importers both carry context). Read each file and cut windows around the
+ * matching lines.
+ */
+async function buildExcerpts(
+	graph: KnowledgeGraph,
+	terms: readonly string[],
+	readFile: NonNullable<CompileContextRequest["readFile"]>,
+	budget: number,
+): Promise<string[]> {
+	const byId = new Map(graph.nodes.map((node) => [node.id, node]))
+	const fileNodes = graph.nodes.filter((node) => node.kind === "file")
+	if (fileNodes.length === 0) return []
+
+	const symbolNamesByFile = new Map<string, string[]>()
+	for (const node of graph.nodes) {
+		if (node.kind !== "symbol") continue
+		const file = symbolFile(node.label)
+		if (file === undefined) continue
+		const name = node.label.split(" (")[0] ?? node.label
+		const list = symbolNamesByFile.get(file) ?? []
+		list.push(name)
+		symbolNamesByFile.set(file, list)
+	}
+
+	const score = (node: KnowledgeNode): number => {
+		const label = node.label.toLowerCase()
+		let value = 0
+		for (const term of terms) if (label.includes(term)) value += 2
+		for (const name of symbolNamesByFile.get(node.label) ?? []) {
+			const lower = name.toLowerCase()
+			for (const term of terms) if (lower.includes(term)) value += 1
+		}
+		return value
+	}
+	const ranked = [...fileNodes].sort((a, b) => {
+		const byScore = score(b) - score(a)
+		if (byScore !== 0) return byScore
+		return byConfidenceThenLabel(a, b)
+	})
+	const primaries = ranked.filter((node) => score(node) > 0).slice(0, 5)
+	const chosen: KnowledgeNode[] =
+		primaries.length > 0
+			? primaries
+			: ranked
+					.slice()
+					.sort(
+						(a, b) =>
+							(symbolNamesByFile.get(b.label)?.length ?? 0) -
+							(symbolNamesByFile.get(a.label)?.length ?? 0),
+					)
+					.slice(0, 2)
+
+	const chosenIds = new Set(chosen.map((node) => node.id))
+	for (const rel of graph.relationships) {
+		if (chosen.length >= MAX_SNIPPET_FILES) break
+		if (rel.kind !== "imports") continue
+		const otherId = chosenIds.has(rel.from)
+			? rel.to
+			: chosenIds.has(rel.to)
+				? rel.from
+				: undefined
+		if (otherId === undefined || chosenIds.has(otherId)) continue
+		const other = byId.get(otherId)
+		if (other !== undefined && other.kind === "file") {
+			chosen.push(other)
+			chosenIds.add(other.id)
+		}
+	}
+
+	const snippetBudget = Math.max(200, Math.floor(budget * SNIPPET_BUDGET_SHARE))
+	const perFile = Math.max(80, Math.floor(snippetBudget / Math.max(1, chosen.length)))
+	const excerpts: string[] = []
+	for (const node of chosen) {
+		const content = await readFile(node.label)
+		if (content === undefined || content.length === 0) continue
+		const excerpt = excerptFor(content, terms, symbolNamesByFile.get(node.label) ?? [], perFile)
+		if (excerpt !== undefined) excerpts.push(`### ${node.label}\n\`\`\`\n${excerpt}\n\`\`\``)
+	}
+	return excerpts
+}
+
+/**
+ * Cut the most relevant windows out of one file: lines matching a task term
+ * or one of the file's own symbol names, ±6 lines of context, merged and
+ * capped to the token allowance. Falls back to the file head when nothing
+ * matches, so entry files still show their shape.
+ */
+function excerptFor(
+	content: string,
+	terms: readonly string[],
+	symbolNames: readonly string[],
+	maxTokens: number,
+): string | undefined {
+	const lines = content.split("\n")
+	const needles = [...terms, ...symbolNames.map((name) => name.toLowerCase())].filter(
+		(needle) => needle.length >= 3,
+	)
+	const matchLines = new Set<number>()
+	lines.forEach((line, index) => {
+		const lower = line.toLowerCase()
+		if (needles.some((needle) => lower.includes(needle))) matchLines.add(index)
+	})
+
+	const windows: Array<readonly [number, number]> = []
+	if (matchLines.size === 0) {
+		windows.push([0, Math.min(lines.length, 30)])
+	} else {
+		const sorted = [...matchLines].sort((a, b) => a - b).slice(0, 6)
+		for (const index of sorted) {
+			const start = Math.max(0, index - 6)
+			const end = Math.min(lines.length, index + 7)
+			const last = windows[windows.length - 1]
+			if (last !== undefined && start <= last[1]) {
+				windows[windows.length - 1] = [last[0], Math.max(last[1], end)]
+			} else {
+				windows.push([start, end])
+			}
+		}
+	}
+
+	const out: string[] = []
+	let used = 0
+	for (const [start, end] of windows) {
+		if (out.length > 0) {
+			out.push("// …")
+			used += 2
+		}
+		for (let i = start; i < end; i += 1) {
+			const line = lines[i] ?? ""
+			const cost = estimateTokens(line) + 1
+			if (used + cost > maxTokens) return out.length > 0 ? out.join("\n") : undefined
+			out.push(line)
+			used += cost
+		}
+	}
+	return out.length > 0 ? out.join("\n") : undefined
 }

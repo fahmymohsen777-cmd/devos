@@ -71,6 +71,7 @@ import type { AstParser, SyntaxTree } from "./ast/index.js"
 
 import {
 	createImportGraphBuilder,
+	resolveImportEdges,
 	createExportGraphBuilder,
 	createSymbolExtractor,
 } from "./graph/index.js"
@@ -972,7 +973,13 @@ export class Scanner {
 					}
 				}
 
-				return { symbols, imports, exports: exportsOut }
+				// v1.1: resolve every import specifier through the TypeScript
+				// compiler's module resolution (extensions, index files,
+				// tsconfig paths) against the files this scan actually found.
+				const fileSet = new Set(files.map((file) => String(file.path)))
+				const resolvedImports = resolveImportEdges(imports, fileSet, root)
+
+				return { symbols, imports: resolvedImports, exports: exportsOut }
 			},
 		)
 	}

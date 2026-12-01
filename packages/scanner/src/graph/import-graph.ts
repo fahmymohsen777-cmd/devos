@@ -3,11 +3,22 @@
  *
  * Builds the directed edges describing which modules import from which
  * others, resolved to internal paths where possible and marked external
- * otherwise. Derived mechanically from import declarations in the source.
+ * otherwise.
+ *
+ * Since v1.1, TypeScript/JavaScript imports come from the real AST
+ * (import/export declarations, dynamic `import()`, and `require()` calls as
+ * syntax nodes — never from text patterns, so commented-out imports do not
+ * count). A separate resolution pass ({@link resolveImportEdges}) then maps
+ * each specifier through the TypeScript compiler's module resolution —
+ * file extensions, index files, `.js` -> `.ts` substitution and tsconfig
+ * `paths` aliases — against the set of files the scan actually found.
  */
+
+import path from "node:path"
 
 import type { FilePath, ImportEdge, ModuleReference } from "../types.js"
 import type { SyntaxTree } from "../ast/index.js"
+import { getTypeScriptSourceFile, lineColOf, ts } from "../ast/ts-ast.js"
 
 export interface ImportGraphBuilder {
 	/** Extract import edges from one file's syntax tree. */
@@ -26,13 +37,6 @@ function lineCol(content: string, index: number): { line: number; column: number
 	return { line, column: index - lastBreak }
 }
 
-const SPECIFIER_PATTERNS: readonly RegExp[] = [
-	/\bimport\s+(?:[^"']*?\s+from\s+)?["']([^"']+)["']/g,
-	/\bexport\s+[^"']*?\s+from\s+["']([^"']+)["']/g,
-	/\brequire\(\s*["']([^"']+)["']\s*\)/g,
-	/\bimport\(\s*["']([^"']+)["']\s*\)/g,
-]
-
 function resolveInternal(fromPath: string, specifier: string): FilePath {
 	const dir = fromPath.split("/").slice(0, -1)
 	const parts = [...dir]
@@ -44,35 +48,179 @@ function resolveInternal(fromPath: string, specifier: string): FilePath {
 	return parts.join("/") as FilePath
 }
 
+function toReference(fromPath: string, specifier: string): ModuleReference {
+	return specifier.startsWith(".")
+		? { kind: "internal", path: resolveInternal(fromPath, specifier) }
+		: { kind: "external", specifier }
+}
+
+/** AST path: module references are syntax nodes, not text matches. */
+function buildWithAst(path: FilePath, tree: SyntaxTree): readonly ImportEdge[] | undefined {
+	const sourceFile = getTypeScriptSourceFile(tree, String(path))
+	if (sourceFile === undefined) return undefined
+	const seen = new Set<string>()
+	const out: ImportEdge[] = []
+	const push = (specifier: string, position: number): void => {
+		const key = `${specifier}|${position}`
+		if (seen.has(key)) return
+		seen.add(key)
+		const { line, column } = lineColOf(sourceFile, position)
+		out.push({
+			from: path,
+			to: toReference(String(path), specifier),
+			provenance: { file: path, stage: "graph", location: { line, column } },
+		})
+	}
+	const visit = (node: ts.Node): void => {
+		if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+			push(node.moduleSpecifier.text, node.getStart(sourceFile))
+		} else if (
+			ts.isExportDeclaration(node) &&
+			node.moduleSpecifier !== undefined &&
+			ts.isStringLiteral(node.moduleSpecifier)
+		) {
+			push(node.moduleSpecifier.text, node.getStart(sourceFile))
+		} else if (ts.isCallExpression(node)) {
+			const first = node.arguments[0]
+			if (first !== undefined && ts.isStringLiteral(first)) {
+				if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+					push(first.text, node.getStart(sourceFile))
+				} else if (ts.isIdentifier(node.expression) && node.expression.text === "require") {
+					push(first.text, node.getStart(sourceFile))
+				}
+			}
+		}
+		ts.forEachChild(node, visit)
+	}
+	visit(sourceFile)
+	return out
+}
+
+const SPECIFIER_PATTERNS: readonly RegExp[] = [
+	/\bimport\s+(?:[^"']*?\s+from\s+)?["']([^"']+)["']/g,
+	/\bexport\s+[^"']*?\s+from\s+["']([^"']+)["']/g,
+	/\brequire\(\s*["']([^"']+)["']\s*\)/g,
+	/\bimport\(\s*["']([^"']+)["']\s*\)/g,
+]
+
+/** Pattern path for languages without a real parser wired in yet. */
+function buildWithPatterns(path: FilePath, tree: SyntaxTree): readonly ImportEdge[] {
+	const content = tree.content
+	if (content === undefined || content.length === 0) return []
+	const seen = new Set<string>()
+	const out: ImportEdge[] = []
+	for (const re of SPECIFIER_PATTERNS) {
+		re.lastIndex = 0
+		let match: RegExpExecArray | null
+		while ((match = re.exec(content)) !== null) {
+			const specifier = match[1]
+			if (specifier === undefined) continue
+			const key = `${specifier}|${match.index}`
+			if (seen.has(key)) continue
+			seen.add(key)
+			const { line, column } = lineCol(content, match.index)
+			out.push({
+				from: path,
+				to: toReference(String(path), specifier),
+				provenance: { file: path, stage: "graph", location: { line, column } },
+			})
+		}
+	}
+	return out
+}
+
 /** Factory for the import-graph builder. */
 export function createImportGraphBuilder(): ImportGraphBuilder {
 	return {
 		build(path: FilePath, tree: SyntaxTree): readonly ImportEdge[] {
-			const content = tree.content
-			if (content === undefined || content.length === 0) return []
-			const seen = new Set<string>()
-			const out: ImportEdge[] = []
-			for (const re of SPECIFIER_PATTERNS) {
-				re.lastIndex = 0
-				let match: RegExpExecArray | null
-				while ((match = re.exec(content)) !== null) {
-					const specifier = match[1]
-					if (specifier === undefined) continue
-					const key = `${specifier}|${match.index}`
-					if (seen.has(key)) continue
-					seen.add(key)
-					const to: ModuleReference = specifier.startsWith(".")
-						? { kind: "internal", path: resolveInternal(path, specifier) }
-						: { kind: "external", specifier }
-					const { line, column } = lineCol(content, match.index)
-					out.push({
-						from: path,
-						to,
-						provenance: { file: path, stage: "graph", location: { line, column } },
-					})
-				}
-			}
-			return out
+			return buildWithAst(path, tree) ?? buildWithPatterns(path, tree)
 		},
 	}
+}
+
+/**
+ * Resolution pass: rewrite import edges to the actual scanned file they
+ * resolve to, using the TypeScript compiler's module resolution with the
+ * project's own tsconfig (baseUrl / paths) when present. Edges that do not
+ * resolve into the scanned file set are returned unchanged. Pure with
+ * respect to its inputs; file existence is judged by the scanned set.
+ */
+export function resolveImportEdges(
+	edges: readonly ImportEdge[],
+	fileSet: ReadonlySet<string>,
+	root: string,
+): readonly ImportEdge[] {
+	let options: ts.CompilerOptions = {
+		module: ts.ModuleKind.ESNext,
+		moduleResolution: ts.ModuleResolutionKind.Bundler,
+		target: ts.ScriptTarget.ES2022,
+		allowJs: true,
+	}
+	try {
+		const configPath = ts.findConfigFile(root, ts.sys.fileExists, "tsconfig.json")
+		if (configPath !== undefined) {
+			const read = ts.readConfigFile(configPath, ts.sys.readFile)
+			if (read.config !== undefined) {
+				const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, root)
+				options = { ...options, ...parsed.options }
+			}
+		}
+	} catch {
+		// No usable tsconfig: default options still resolve relative imports.
+	}
+	const host: ts.ModuleResolutionHost = {
+		fileExists: (file) => fileSet.has(toProjectRelative(root, file)),
+		readFile: () => "",
+	}
+	const cache = new Map<string, string | undefined>()
+	const resolveSpecifier = (from: FilePath, specifier: string): string | undefined => {
+		const key = `${String(from)}|${specifier}`
+		const hit = cache.get(key)
+		if (hit !== undefined || cache.has(key)) return hit
+		let resolved: string | undefined
+		try {
+			const containing = path.join(root, String(from))
+			const result = ts.resolveModuleName(specifier, containing, options, host)
+			const fileName = result.resolvedModule?.resolvedFileName
+			if (fileName !== undefined) {
+				const rel = toProjectRelative(root, fileName)
+				if (fileSet.has(rel)) resolved = rel
+			}
+		} catch {
+			resolved = undefined
+		}
+		cache.set(key, resolved)
+		return resolved
+	}
+
+	return edges.map((edge) => {
+		const specifier =
+			edge.to.kind === "external"
+				? edge.to.specifier
+				: reconstructSpecifier(String(edge.from), String(edge.to.path))
+		if (specifier === undefined) return edge
+		const resolved = resolveSpecifier(edge.from, specifier)
+		if (resolved === undefined || resolved === String(edge.to.kind === "internal" ? edge.to.path : "")) {
+			return edge
+		}
+		return { ...edge, to: { kind: "internal", path: resolved as FilePath } as ModuleReference }
+	})
+}
+
+function toProjectRelative(root: string, absolute: string): string {
+	return path.relative(root, absolute).split(path.sep).join("/")
+}
+
+/** Rebuild an approximate relative specifier from a resolved internal path. */
+function reconstructSpecifier(from: string, internalPath: string): string | undefined {
+	const dir = from.split("/").slice(0, -1)
+	const target = internalPath.split("/")
+	let common = 0
+	while (common < dir.length && common < target.length && dir[common] === target[common]) {
+		common += 1
+	}
+	const ups = dir.length - common
+	const rest = target.slice(common).join("/")
+	if (rest.length === 0) return undefined
+	return ups === 0 ? `./${rest}` : `${"../".repeat(ups)}${rest}`
 }

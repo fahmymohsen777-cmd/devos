@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.1.0 — 2026-12-01
+
+The hardening release: fixes the memory-identity flaw and replaces the
+remaining scaffolding-grade pieces with real implementations.
+
+### Fixed
+- **Project identity is now stable.** v1.0 keyed Memory and Knowledge by the
+  content fingerprint (SHA-256 of every file), so editing one line orphaned
+  all remembered notes. Identity now lives in `.devos/project.json` (derived
+  once from the git remote / path, then persisted); the fingerprint is back
+  to its proper job of detecting change. v1.0 memory snapshots migrate
+  automatically on first contact.
+- The MCP server's `devos_ask` tool now routes through the ProviderRouter
+  (shared `sendWithRouting`) instead of calling the first configured
+  provider directly. `ask` uses the same path.
+
+### Scanner
+- **Real parsing for TypeScript/JavaScript** via the TypeScript compiler
+  API: symbols, imports and exports come from the AST, so comments and
+  string literals can no longer invent facts. Other languages keep pattern
+  extraction.
+- **Real module resolution**: import specifiers are resolved with the
+  compiler's resolver — extensions, index files, `.js` -> `.ts`
+  substitution, and tsconfig `paths` aliases — against the scanned file set.
+
+### Context Compiler
+- Packs now include **real code excerpts**: windows around task-relevant
+  lines from the highest-ranked files, expanded one hop along the import
+  graph (callers pass a project-confined `readFile` reader).
+- Oversized fragments are **trimmed line-by-line** to the token budget
+  instead of being dropped whole.
+
+### Security
+- Redaction coverage expanded: PEM private-key blocks, JWTs, connection
+  strings with embedded passwords, GitHub fine-grained PATs, Slack, Google,
+  npm and GitLab tokens, Bearer values, and a conservative high-entropy
+  quoted-token pass.
+
+### Project
+- Added the Apache-2.0 `LICENSE` file the README always pointed at.
+- New test suites for memory, knowledge, context and security (20 tests),
+  all wired into CI alongside the scanner suite.
+
 ## 1.0.0 — 2026-12-01
 
 First public release.

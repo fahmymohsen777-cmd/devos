@@ -23,9 +23,9 @@ import { z } from "zod"
 import { isErr } from "@devos/kernel"
 import type { ProjectId } from "@devos/domain"
 
-import { buildEngine, createConfiguredProviders } from "../composition.js"
+import { buildEngine, createProjectFileReader, sendWithRouting } from "../composition.js"
 import { Logger } from "../utils/index.js"
-import { stableProjectId } from "./project-id.js"
+import { resolveProjectIdWithMigration } from "./project-id.js"
 
 type Engine = ReturnType<typeof buildEngine>
 
@@ -33,7 +33,11 @@ async function projectContext(engine: Engine, path: string) {
 	const understood = await engine.understand(path)
 	if (isErr(understood)) throw new Error(understood.error.message)
 	const report = understood.value
-	const projectId: ProjectId = stableProjectId(report.fingerprint)
+	const projectId: ProjectId = await resolveProjectIdWithMigration(
+		path,
+		report.fingerprint,
+		engine.dependencies.storage,
+	)
 	const stableReport = { ...report, project: { ...report.project, id: projectId } }
 	const built = await engine.dependencies.knowledge.build(stableReport)
 	if (isErr(built)) throw new Error(built.error.message)
@@ -111,14 +115,11 @@ export function registerMcpCommand(program: Command, _logger: Logger): void {
 				},
 				async ({ path, task }) => {
 					const { projectId } = await projectContext(engine, path)
-					const compiled = await engine.compileContext({ projectId, task })
+					const compiled = await engine.compileContext({ projectId, task, readFile: createProjectFileReader(path) })
 					if (isErr(compiled)) throw new Error(compiled.error.message)
 					const pack = compiled.value
-					const adapter = createConfiguredProviders()[0]
-					if (adapter !== undefined) {
-						const sent = await adapter.send({ capability: "completion", pack })
-						if (!isErr(sent)) return text(sent.value.content)
-					}
+					const answer = await sendWithRouting(engine, pack)
+					if (answer !== undefined) return text(answer.content)
 					return text(pack.content)
 				},
 			)

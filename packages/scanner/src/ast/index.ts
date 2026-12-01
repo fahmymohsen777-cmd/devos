@@ -3,16 +3,19 @@
  *
  * Structural parsing that turns source text into a syntax tree so symbol and
  * import/export extraction are exact rather than approximate. Purely
- * structural (never semantic), language-appropriate, resilient (fail-soft on
- * unparseable files), and AI-free. Syntax trees are an internal means; the
- * scanner emits facts, not trees.
+ * structural (never semantic), resilient (fail-soft on unparseable files),
+ * and AI-free. Syntax trees are an internal means; the scanner emits facts,
+ * not trees.
  *
- * Implementation: the tree is an opaque carrier of the source text. The
- * graph/symbol stages derive their facts from it mechanically (declaration
- * and module-statement patterns) — structure and identity only, never meaning.
+ * Implementation (v1.1): for the TypeScript/JavaScript family the content is
+ * parsed for real with the TypeScript compiler (`ts.createSourceFile`, see
+ * `./ts-ast.ts`); the graph stages consume that AST, so comments and string
+ * literals can no longer invent symbols or imports. Other languages keep the
+ * opaque text carrier and mechanical pattern extraction.
  */
 
 import type { LanguageId } from "../types.js"
+import { getTypeScriptSourceFile, isTypeScriptFamily } from "./ts-ast.js"
 
 /** An opaque, structural syntax tree for a single source file. */
 export interface SyntaxTree {
@@ -29,6 +32,17 @@ export interface AstParser {
 /** Factory for the AST parser. */
 export function createAstParser(): AstParser {
 	return {
-		parse: (content: string, language: LanguageId): SyntaxTree => ({ language, content }),
+		parse: (content: string, language: LanguageId): SyntaxTree => {
+			const tree: SyntaxTree = { language, content }
+			if (isTypeScriptFamily(language)) {
+				// Parse now (the result is cached on the tree for the graph
+				// stages). The compiler is error-tolerant: even a file with
+				// syntax errors yields a walkable tree.
+				getTypeScriptSourceFile(tree, "file.ts")
+			}
+			return tree
+		},
 	}
 }
+
+export { getTypeScriptSourceFile, isTypeScriptFamily, lineColOf } from "./ts-ast.js"

@@ -121,6 +121,14 @@ export interface CompileContextRequest {
 	readonly task: string
 	/** Optional hard ceiling on the produced pack's token estimate. */
 	readonly tokenBudget?: number
+	/**
+	 * Optional source reader (v1.1): given a project-relative file path,
+	 * return its text. When present, the compiler weaves real code excerpts
+	 * from the highest-ranked files — and their one-hop import neighbors —
+	 * into the pack, instead of shipping names alone. Callers are
+	 * responsible for confining reads to the project root.
+	 */
+	readonly readFile?: (relativePath: string) => Promise<string | undefined>
 }
 
 /** Produces minimal, secret-free Context Packs and the Context Score. */

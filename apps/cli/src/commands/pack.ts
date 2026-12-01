@@ -18,7 +18,7 @@ import type { ProjectId } from "@devos/domain"
 
 import { buildEngine } from "../composition.js"
 import { CliError, EXIT, Logger, color } from "../utils/index.js"
-import { stableProjectId } from "./project-id.js"
+import { resolveProjectIdWithMigration } from "./project-id.js"
 
 interface PackOptions {
 	readonly out?: string
@@ -41,7 +41,11 @@ export function registerPackCommand(program: Command, logger: Logger): void {
 			const understood = await engine.understand(targetPath)
 			if (isErr(understood)) throw new CliError(understood.error.message, EXIT.ERROR)
 			const report = understood.value
-			const projectId: ProjectId = stableProjectId(report.fingerprint)
+			const projectId: ProjectId = await resolveProjectIdWithMigration(
+			targetPath,
+			report.fingerprint,
+			engine.dependencies.storage,
+		)
 			const stableReport = { ...report, project: { ...report.project, id: projectId } }
 
 			const built = await engine.dependencies.knowledge.build(stableReport)

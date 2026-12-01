@@ -10,6 +10,7 @@
  */
 
 import path from "node:path"
+import { readFile } from "node:fs/promises"
 
 import { CoreEngine } from "@devos/core"
 import type { CoreDependencies } from "@devos/core"
@@ -26,6 +27,7 @@ import { OpenAiProvider } from "@devos/provider-openai"
 import { AnthropicProvider } from "@devos/provider-anthropic"
 import { GeminiProvider } from "@devos/provider-gemini"
 import type { ProviderAdapter } from "@devos/provider-sdk"
+import { isErr } from "@devos/kernel"
 
 /** Directory durable snapshots live in (override with DEVOS_STORAGE_DIR). */
 export function storageDirectory(): string {
@@ -103,6 +105,54 @@ export function routingMetaFor(adapter: ProviderAdapter): {
 	if (id.includes("anthropic")) return ROUTING_META.anthropic
 	if (id.includes("gemini")) return ROUTING_META.gemini
 	return ROUTING_META.openai
+}
+
+/**
+ * A project-confined source reader for the Context Compiler (v1.1): reads a
+ * project-relative path under `root`, refusing anything that escapes it.
+ * Fail-soft — an unreadable file is simply absent context.
+ */
+export function createProjectFileReader(
+	root: string,
+): (relativePath: string) => Promise<string | undefined> {
+	const base = path.resolve(root)
+	return async (relativePath: string): Promise<string | undefined> => {
+		const resolved = path.resolve(base, relativePath)
+		if (resolved !== base && !resolved.startsWith(base + path.sep)) return undefined
+		try {
+			return await readFile(resolved, "utf8")
+		} catch {
+			return undefined
+		}
+	}
+}
+
+/**
+ * Send a compiled pack through the ProviderRouter (v1.1): the router picks
+ * the provider by policy (cheapest by default, honoring routing metadata),
+ * and the matching adapter performs the call. Returns undefined when no
+ * provider is configured or routing fails — callers then fall back to the
+ * pack itself, and no network call is made. Shared by `ask` and the MCP
+ * server so both route identically.
+ */
+export async function sendWithRouting(
+	engine: CoreEngine,
+	pack: import("@devos/domain").ContextPack,
+): Promise<
+	{ content: string; tokensPrompt: number; tokensCompletion: number; model?: string } | undefined
+> {
+	const adapters = createConfiguredProviders()
+	if (adapters.length === 0) return undefined
+	const decision = await engine.dependencies.providerRouter.route({
+		capability: "completion",
+		pack,
+	})
+	if (isErr(decision)) return undefined
+	const adapter =
+		adapters.find((a) => a.describe().id === decision.value.providerId) ?? adapters[0]
+	if (adapter === undefined) return undefined
+	const sent = await adapter.send({ capability: "completion", pack })
+	return isErr(sent) ? undefined : sent.value
 }
 
 /** Build a fully-wired {@link CoreEngine} with production-shaped capabilities. */

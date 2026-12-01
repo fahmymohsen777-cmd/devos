@@ -2,7 +2,7 @@
  * `devos ask <path> "<task>"` — the AI-facing command DevOS was missing.
  *
  * Pipeline: understand the project (deterministic scan) → build the Knowledge
- * Graph under the project's stable fingerprint id → compile the smallest
+ * Graph under the project's stable id (`.devos/project.json`, v1.1) → compile the smallest
  * secret-free Context Pack for the task (recalling persistent Memory) → route
  * to the configured provider and print its answer.
  *
@@ -15,9 +15,9 @@ import type { Command } from "commander"
 import { isErr } from "@devos/kernel"
 import type { ProjectId } from "@devos/domain"
 
-import { buildEngine, createConfiguredProviders } from "../composition.js"
+import { buildEngine, createProjectFileReader, sendWithRouting } from "../composition.js"
 import { CliError, EXIT, Logger, color, section } from "../utils/index.js"
-import { stableProjectId } from "./project-id.js"
+import { resolveProjectIdWithMigration } from "./project-id.js"
 
 interface AskOptions {
 	readonly json?: boolean
@@ -41,7 +41,11 @@ export function registerAskCommand(program: Command, logger: Logger): void {
 				throw new CliError(understood.error.message, EXIT.ERROR)
 			}
 			const report = understood.value
-			const projectId: ProjectId = stableProjectId(report.fingerprint)
+			const projectId: ProjectId = await resolveProjectIdWithMigration(
+			targetPath,
+			report.fingerprint,
+			engine.dependencies.storage,
+		)
 			const stableReport = {
 				...report,
 				project: { ...report.project, id: projectId },
@@ -57,6 +61,7 @@ export function registerAskCommand(program: Command, logger: Logger): void {
 			const compiled = await engine.compileContext({
 				projectId,
 				task,
+				readFile: createProjectFileReader(targetPath),
 				...(budget !== undefined && Number.isFinite(budget) ? { tokenBudget: budget } : {}),
 			})
 			if (isErr(compiled)) {
@@ -68,19 +73,7 @@ export function registerAskCommand(program: Command, logger: Logger): void {
 				capability: "completion",
 				pack,
 			})
-			const adapters = createConfiguredProviders()
-			const adapter = isErr(decision)
-				? adapters[0]
-				: (adapters.find((a) => a.describe().id === decision.value.providerId) ?? adapters[0])
-
-			let answer: { content: string; tokensPrompt: number; tokensCompletion: number; model?: string } | undefined
-			if (!isErr(decision) && adapter !== undefined) {
-				const sent = await adapter.send({ capability: "completion", pack })
-				if (isErr(sent)) {
-					throw new CliError(`Provider call failed: ${sent.error.message}`, EXIT.ERROR)
-				}
-				answer = sent.value
-			}
+			const answer = await sendWithRouting(engine, pack)
 
 			if (options.json === true) {
 				process.stdout.write(

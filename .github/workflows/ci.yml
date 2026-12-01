@@ -23,6 +23,18 @@ jobs:
       - name: Scanner test suite
         working-directory: packages/scanner
         run: node --import tsx/esm --test tests/*.test.ts
+      - name: Memory test suite
+        working-directory: packages/memory
+        run: node --import tsx/esm --test tests/*.test.ts
+      - name: Knowledge test suite
+        working-directory: packages/knowledge
+        run: node --import tsx/esm --test tests/*.test.ts
+      - name: Context test suite
+        working-directory: packages/context
+        run: node --import tsx/esm --test tests/*.test.ts
+      - name: Security test suite
+        working-directory: packages/security
+        run: node --import tsx/esm --test tests/*.test.ts
       - name: CLI smoke test
         run: |
           node apps/cli/dist/index.js doctor

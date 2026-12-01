@@ -6,19 +6,79 @@
  * a keyword risk heuristic); the full Security Engine — key custody, execution
  * validation, and human-approval gating — lands later behind the same contract.
  * It never writes secrets into logs, memory, context, configuration, or payloads.
+ *
+ * v1.1 redaction coverage: PEM private-key blocks, JWTs, database/cache
+ * connection strings with embedded passwords, the major provider token
+ * shapes (GitHub incl. fine-grained PATs, AWS, Slack, Google, Stripe-style,
+ * npm, OpenAI-style), generic `key: value` assignments, Authorization bearer
+ * values, and a conservative entropy pass over long quoted tokens.
  */
 
 import type { RiskAssessment, RiskLevel, SecurityPort } from "@devos/contracts"
 import type { Result } from "@devos/kernel"
 import { ok } from "@devos/kernel"
 
-/** Common secret shapes. Conservative by design: prefer over-redaction. */
+/** Secret shapes, most specific first. Conservative: prefer over-redaction. */
 const SECRET_PATTERNS: readonly RegExp[] = [
-	/\b(?:sk|pk|rk)-[A-Za-z0-9]{16,}\b/g, // provider-style keys
-	/\bghp_[A-Za-z0-9]{20,}\b/g, // GitHub tokens
+	// PEM private keys — the whole block, header to footer.
+	/-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----/g,
+	// JSON Web Tokens (three base64url segments, header starts with eyJ).
+	/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
+	// Connection strings with an embedded password: scheme://user:pass@host.
+	/\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp|amqps):\/\/[^\s/:@]+:[^\s/@]+@[^\s/]+/g,
+	// Authorization bearer values.
+	/(?<=\bBearer\s+)[A-Za-z0-9._~+/=-]{10,}/gi,
+	// Provider token shapes.
+	/\b(?:sk|pk|rk)-(?:live|test|proj)?-?[A-Za-z0-9_-]{16,}\b/g, // Stripe / OpenAI-style keys
+	/\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, // GitHub classic tokens
+	/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, // GitHub fine-grained PATs
 	/\bAKIA[0-9A-Z]{16}\b/g, // AWS access key ids
-	/(?<=(?:password|secret|token|api[_-]?key)\s*[:=]\s*)\S+/gi, // key: value
+	/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, // Slack tokens
+	/\bAIza[A-Za-z0-9_-]{35,}/g, // Google API keys
+	/\bnpm_[A-Za-z0-9]{36}\b/g, // npm tokens
+	/\bglpat-[A-Za-z0-9_-]{20,}\b/g, // GitLab PATs
+	// Generic key: value assignments (password/secret/token/api-key/...).
+	/(?<=(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|auth)\s*[:=]\s*)["']?\S+["']?/gi,
 ]
+
+/**
+ * Entropy pass: a long quoted token with high Shannon entropy and mixed
+ * character classes is almost always a secret, even when no known prefix
+ * gives it away. Deliberately conservative (length ≥ 24, entropy ≥ 4.2
+ * bits/char, at least 3 character classes) so ordinary prose, identifiers
+ * and hashes in text survive.
+ */
+const QUOTED_TOKEN = /["'`]([^\s"'`]{24,})["'`]/g
+
+function shannonEntropy(value: string): number {
+	const counts = new Map<string, number>()
+	for (const ch of value) counts.set(ch, (counts.get(ch) ?? 0) + 1)
+	let entropy = 0
+	for (const count of counts.values()) {
+		const p = count / value.length
+		entropy -= p * Math.log2(p)
+	}
+	return entropy
+}
+
+function characterClasses(value: string): number {
+	let classes = 0
+	if (/[a-z]/.test(value)) classes += 1
+	if (/[A-Z]/.test(value)) classes += 1
+	if (/[0-9]/.test(value)) classes += 1
+	if (/[^A-Za-z0-9]/.test(value)) classes += 1
+	return classes
+}
+
+function redactHighEntropyTokens(text: string): string {
+	return text.replace(QUOTED_TOKEN, (whole, token: string) => {
+		if (token.includes("://")) return whole // URLs are not secrets by shape.
+		if (characterClasses(token) >= 3 && shannonEntropy(token) >= 4.2) {
+			return whole.replace(token, "[REDACTED]")
+		}
+		return whole
+	})
+}
 
 const HIGH_RISK = ["delete", "rm -rf", "drop", "force push", "credential"]
 const MEDIUM_RISK = ["write", "overwrite", "push", "publish", "install"]
@@ -29,6 +89,7 @@ export class SecurityEngine implements SecurityPort {
 		for (const pattern of SECRET_PATTERNS) {
 			redacted = redacted.replace(pattern, "[REDACTED]")
 		}
+		redacted = redactHighEntropyTokens(redacted)
 		return Promise.resolve(ok(redacted))
 	}
 
