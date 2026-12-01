@@ -22,6 +22,7 @@ import type {
 	ContextPort,
 	KnowledgePort,
 	MemoryPort,
+	SecurityPort,
 } from "@devos/contracts"
 import type {
 	ContextPack,
@@ -40,6 +41,12 @@ export interface ContextCompilerOptions {
 	readonly knowledge?: KnowledgePort
 	/** Memory source; when present, learned experience is woven into the pack. */
 	readonly memory?: MemoryPort
+	/**
+	 * Secret redaction; when present, every fragment is cleaned through it
+	 * before assembly. Production composition always supplies it — without
+	 * it the compiler cannot honestly stamp `secretsRedacted`.
+	 */
+	readonly security?: SecurityPort
 }
 
 import { encode } from "gpt-tokenizer"
@@ -68,11 +75,13 @@ export class ContextCompiler implements ContextPort {
 	readonly #defaultTokenBudget: number
 	readonly #knowledge: KnowledgePort | undefined
 	readonly #memory: MemoryPort | undefined
+	readonly #security: SecurityPort | undefined
 
 	constructor(options: ContextCompilerOptions = {}) {
 		this.#defaultTokenBudget = options.defaultTokenBudget ?? 8_000
 		this.#knowledge = options.knowledge
 		this.#memory = options.memory
+		this.#security = options.security
 	}
 
 	/** The token budget applied when a request omits one. */
@@ -107,6 +116,17 @@ export class ContextCompiler implements ContextPort {
 					(record: MemoryRecord) => `- (${record.kind}) ${record.summary}`,
 				)
 				candidates.push(["## Memory", ...lines].join("\n"))
+			}
+		}
+
+		// 1b. Redact every fragment through the security port before any
+		//     selection or token math, so the assembled pack is secret-free
+		//     by construction — raw code excerpts included (v1.1.1).
+		if (this.#security !== undefined) {
+			for (let i = 0; i < candidates.length; i += 1) {
+				const cleaned = await this.#security.redactSecrets(candidates[i] ?? "")
+				if (isErr(cleaned)) return cleaned
+				candidates[i] = cleaned.value
 			}
 		}
 

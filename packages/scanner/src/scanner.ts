@@ -930,7 +930,7 @@ export class Scanner {
 						}
 						let tree: SyntaxTree
 						try {
-							tree = astParser.parse(content, language)
+							tree = astParser.parse(content, language, String(record.path))
 						} catch {
 							return EMPTY_DEEP_FACTS
 						}

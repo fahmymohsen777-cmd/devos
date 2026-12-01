@@ -25,20 +25,26 @@ export interface SyntaxTree {
 }
 
 export interface AstParser {
-	/** Parse source content into a structural syntax tree. */
-	parse(content: string, language: LanguageId): SyntaxTree
+	/**
+	 * Parse source content into a structural syntax tree. `fileName` is the
+	 * file's real path when the caller knows it: the TypeScript parse is
+	 * warmed under that name's script kind, so the graph stages (which ask
+	 * by real path) share the single parse instead of re-parsing `.js`,
+	 * `.jsx` and `.tsx` files a second time under a different kind (v1.1.1).
+	 */
+	parse(content: string, language: LanguageId, fileName?: string): SyntaxTree
 }
 
 /** Factory for the AST parser. */
 export function createAstParser(): AstParser {
 	return {
-		parse: (content: string, language: LanguageId): SyntaxTree => {
+		parse: (content: string, language: LanguageId, fileName?: string): SyntaxTree => {
 			const tree: SyntaxTree = { language, content }
 			if (isTypeScriptFamily(language)) {
 				// Parse now (the result is cached on the tree for the graph
 				// stages). The compiler is error-tolerant: even a file with
 				// syntax errors yields a walkable tree.
-				getTypeScriptSourceFile(tree, "file.ts")
+				getTypeScriptSourceFile(tree, fileName ?? "file.ts")
 			}
 			return tree
 		},

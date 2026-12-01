@@ -163,6 +163,7 @@ export function buildEngine(): CoreEngine {
 	// Memory persists through the same storage boundary as everything else.
 	const memory = new MemoryService({ storage })
 	const providerRouter = new ProviderRouter()
+	const security = new SecurityEngine()
 
 	for (const adapter of createConfiguredProviders()) {
 		providerRouter.register({ ...adapter.describe(), ...routingMetaFor(adapter) })
@@ -172,10 +173,11 @@ export function buildEngine(): CoreEngine {
 		scanner,
 		knowledge,
 		memory,
-		// The Context Compiler consumes knowledge and memory through their ports.
-		context: new ContextCompiler({ knowledge, memory }),
+		// The Context Compiler consumes knowledge and memory through their
+		// ports, and redacts its fragments through the shared security engine.
+		context: new ContextCompiler({ knowledge, memory, security }),
 		providerRouter,
-		security: new SecurityEngine(),
+		security,
 		storage,
 		config: new ConfigService({ initial: { "telemetry.enabled": "false" } }),
 		diagnostics: new DiagnosticsService([

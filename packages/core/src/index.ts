@@ -83,17 +83,15 @@ export class CoreEngine {
 		const compiled = await this.#deps.context.compile(request)
 		if (isErr(compiled)) return compiled
 
-		// Defense in depth: the pack claims secrets are removed; verify by asking
-		// the security port to redact again and confirming the content is stable.
+		// Defense in depth: the compiler already redacts every fragment, but
+		// re-run the security port over the assembled pack as a safety net.
+		// If anything slipped through, substitute the cleaned content and
+		// continue — a pack with a redaction beats a failed command (v1.1.1;
+		// v1.1.0 rejected the whole request here).
 		const redacted = await this.#deps.security.redactSecrets(compiled.value.content)
 		if (isErr(redacted)) return redacted
 		if (redacted.value !== compiled.value.content) {
-			return err(
-				makeError(
-					"internal",
-					"Context Pack failed the secret-free verification step.",
-				),
-			)
+			return ok({ ...compiled.value, content: redacted.value })
 		}
 		return ok(compiled.value)
 	}

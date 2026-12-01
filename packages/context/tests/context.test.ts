@@ -5,6 +5,8 @@ import type { KnowledgePort, MemoryPort } from "@devos/contracts"
 import type { KnowledgeGraph, ProjectId } from "@devos/domain"
 import { ok } from "@devos/kernel"
 
+import { SecurityEngine } from "@devos/security"
+
 import { ContextCompiler } from "../src/index.js"
 
 const PROJECT = "project_fixture" as ProjectId
@@ -89,4 +91,54 @@ test("an oversized fragment is trimmed to the budget, not dropped whole", async 
 	if (!pack.ok) return
 	assert.ok(pack.value.content.includes("trimmed to the token budget"))
 	assert.ok(pack.value.tokenEstimate <= 130)
+})
+
+// Assembled from pieces so the fixture holds no literal token-shaped string.
+const SECRET = "sk-" + "proj-FAKEFAKEFAKEFAKEFAKEFAKEFAKE1234"
+const secretGraph: KnowledgeGraph = {
+	projectId: PROJECT,
+	nodes: [
+		...graph.nodes,
+		{ id: "n-auth", kind: "file", label: "src/auth.ts", confidence: 1, provenance: { source: "test" } },
+		{
+			id: "n-auth-sym",
+			kind: "symbol",
+			label: "authenticateUser (function) in src/auth.ts",
+			confidence: 0.95,
+			provenance: { source: "test" },
+		},
+	],
+	relationships: graph.relationships,
+} as unknown as KnowledgeGraph
+const secretKnowledge: KnowledgePort = {
+	build: async () => ok(secretGraph),
+	query: async () => ok(secretGraph),
+}
+const secretFiles: Record<string, string> = {
+	...files,
+	"src/auth.ts":
+		`const config = { apiKey: "${SECRET}" }\n` +
+		"export function authenticateUser(token: string): boolean { return token.length > 0 }\n",
+}
+
+test("excerpts are redacted by the compiler, not rejected downstream (v1.1.1 regression)", async () => {
+	const compiler = new ContextCompiler({
+		knowledge: secretKnowledge,
+		memory,
+		security: new SecurityEngine(),
+	})
+	const pack = await compiler.compile({
+		projectId: PROJECT,
+		task: "how does authenticateUser work",
+		readFile: async (relativePath: string) => secretFiles[relativePath],
+	})
+	// v1.1.0 stamped secretsRedacted without redacting, and the core then
+	// failed the whole compile when its verification pass found the secret.
+	assert.equal(pack.ok, true)
+	if (!pack.ok) return
+	assert.equal(pack.value.secretsRedacted, true)
+	assert.ok(!pack.value.content.includes(SECRET), "raw secret must not reach the pack")
+	assert.ok(pack.value.content.includes("[REDACTED]"))
+	// The excerpt itself survives — only the secret is cleaned out of it.
+	assert.ok(pack.value.content.includes("export function authenticateUser"))
 })

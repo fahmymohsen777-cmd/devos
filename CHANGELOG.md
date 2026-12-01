@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.1.1 — 2026-12-02
+
+### Fixed
+- **Secret redaction now happens where the pack is built.** v1.1 stamped
+  `secretsRedacted: true` without redacting, and the core's verification
+  pass then *rejected* the whole compile when it found a secret in a code
+  excerpt — so `ask` / `devos_ask` failed outright on any project whose
+  excerpted files contain a token-shaped string (a test fixture is
+  enough). The Context Compiler now redacts every fragment through the
+  security port before assembly, and the core's safety net substitutes
+  the cleaned content instead of failing the command.
+- **One parse per file.** The AST stage warmed the TypeScript parse under
+  a placeholder `.ts` name, so `.js` / `.jsx` / `.tsx` files were parsed
+  twice (once per script kind). The stage now passes the file's real
+  path, and the graph stages share that single parse.
+
+### Project
+- `*.tgz` is gitignored and the stray `npm/devos-os-1.0.0.tgz` tarball was
+  removed from the repository tree; release tarballs ship as GitHub
+  Release assets instead.
+- Regression test: a secret-bearing excerpt compiles into a pack with
+  `[REDACTED]` in place of the secret (context suite, 4 tests).
+
 ## 1.1.0 — 2026-12-01
 
 The hardening release: fixes the memory-identity flaw and replaces the
