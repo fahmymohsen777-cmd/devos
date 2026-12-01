@@ -142,3 +142,51 @@ test("excerpts are redacted by the compiler, not rejected downstream (v1.1.1 reg
 	// The excerpt itself survives — only the secret is cleaned out of it.
 	assert.ok(pack.value.content.includes("export function authenticateUser"))
 })
+
+const evalGraph: KnowledgeGraph = {
+	projectId: PROJECT,
+	nodes: [
+		{ id: "e-user", kind: "file", label: "src/user.ts", confidence: 1, provenance: { source: "test" } },
+		{ id: "e-auth", kind: "file", label: "src/auth.ts", confidence: 1, provenance: { source: "test" } },
+		{ id: "e-s1", kind: "symbol", label: "getUser (function) in src/user.ts", confidence: 0.95, provenance: { source: "test" } },
+		{ id: "e-s2", kind: "symbol", label: "updateUser (function) in src/user.ts", confidence: 0.95, provenance: { source: "test" } },
+		{ id: "e-s3", kind: "symbol", label: "deleteUser (function) in src/user.ts", confidence: 0.95, provenance: { source: "test" } },
+		{ id: "e-s4", kind: "symbol", label: "authenticateUser (function) in src/auth.ts", confidence: 0.95, provenance: { source: "test" } },
+	],
+	relationships: [],
+} as unknown as KnowledgeGraph
+const evalKnowledge: KnowledgePort = {
+	build: async () => ok(evalGraph),
+	query: async () => ok(evalGraph),
+}
+const evalFiles: Record<string, string> = {
+	"src/user.ts":
+		"export function getUser() { return 1 }\nexport function updateUser() { return 2 }\nexport function deleteUser() { return 3 }\n",
+	"src/auth.ts":
+		"export function authenticateUser(token: string) { return token.length > 0 }\n",
+}
+
+test("ranking v2: the file the task is about beats a file stuffed with a common term", async () => {
+	// The v1.1 includes-counter scored src/user.ts higher here: its path
+	// and three symbol names all contain "user", while authenticateUser
+	// matched only two task words. Identifier splitting + IDF weighting
+	// must put src/auth.ts first instead.
+	const compiler = new ContextCompiler({ knowledge: evalKnowledge, memory })
+	const pack = await compiler.compile({
+		projectId: PROJECT,
+		task: "authenticate user session",
+		readFile: async (relativePath: string) => evalFiles[relativePath],
+	})
+	assert.equal(pack.ok, true)
+	if (!pack.ok) return
+	const authSymbolAt = pack.value.content.indexOf("authenticateUser (function)")
+	const getUserAt = pack.value.content.indexOf("getUser (function)")
+	assert.ok(authSymbolAt !== -1 && getUserAt !== -1)
+	assert.ok(authSymbolAt < getUserAt, "authenticateUser must be listed before getUser")
+	const excerptsAt = pack.value.content.indexOf("## Code excerpts")
+	const authFileAt = pack.value.content.indexOf("### src/auth.ts")
+	const userFileAt = pack.value.content.indexOf("### src/user.ts")
+	assert.ok(excerptsAt !== -1 && authFileAt > excerptsAt)
+	assert.ok(userFileAt === -1 || authFileAt < userFileAt, "auth.ts excerpt must come first")
+	assert.ok(pack.value.content.includes("export function authenticateUser"))
+})

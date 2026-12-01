@@ -19,6 +19,11 @@ import path from "node:path"
 import type { FilePath, ImportEdge, ModuleReference } from "../types.js"
 import type { SyntaxTree } from "../ast/index.js"
 import { getTypeScriptSourceFile, lineColOf, ts } from "../ast/ts-ast.js"
+import {
+	getTreeSitterTree,
+	treeSitterLineCol,
+	type TreeSitterNode,
+} from "../ast/tree-sitter.js"
 
 export interface ImportGraphBuilder {
 	/** Extract import edges from one file's syntax tree. */
@@ -96,6 +101,54 @@ function buildWithAst(path: FilePath, tree: SyntaxTree): readonly ImportEdge[] |
 	return out
 }
 
+/**
+ * Tree-sitter path (v1.2): Python and Go imports as syntax. This matters
+ * most for Python, whose quote-free `import x` / `from x import y` the
+ * JS-shaped patterns below could not see at all.
+ */
+function buildWithTreeSitter(path: FilePath, tree: SyntaxTree): readonly ImportEdge[] | undefined {
+	const parsed = getTreeSitterTree(tree)
+	if (parsed === undefined) return undefined
+	const seen = new Set<string>()
+	const out: ImportEdge[] = []
+	const push = (specifier: string, node: TreeSitterNode): void => {
+		if (specifier.length === 0) return
+		const key = `${specifier}|${node.startIndex}`
+		if (seen.has(key)) return
+		seen.add(key)
+		const { line, column } = treeSitterLineCol(node)
+		out.push({
+			from: path,
+			to: toReference(String(path), specifier),
+			provenance: { file: path, stage: "graph", location: { line, column } },
+		})
+	}
+	const visit = (node: TreeSitterNode): void => {
+		if (tree.language === "python") {
+			if (node.type === "import_statement") {
+				for (const child of node.namedChildren) {
+					if (child.type === "dotted_name") push(child.text, node)
+					else if (child.type === "aliased_import") {
+						const target = child.namedChildren[0]
+						if (target !== undefined) push(target.text, node)
+					}
+				}
+			} else if (node.type === "import_from_statement") {
+				const moduleName = node.childForFieldName("module_name")
+				if (moduleName !== null) push(moduleName.text, node)
+			}
+		} else if (tree.language === "go") {
+			if (node.type === "import_spec") {
+				const spec = node.childForFieldName("path")
+				if (spec !== null) push(spec.text.replace(/^"|"$/g, ""), node)
+			}
+		}
+		for (const child of node.children) visit(child)
+	}
+	visit(parsed.rootNode)
+	return out
+}
+
 const SPECIFIER_PATTERNS: readonly RegExp[] = [
 	/\bimport\s+(?:[^"']*?\s+from\s+)?["']([^"']+)["']/g,
 	/\bexport\s+[^"']*?\s+from\s+["']([^"']+)["']/g,
@@ -133,7 +186,11 @@ function buildWithPatterns(path: FilePath, tree: SyntaxTree): readonly ImportEdg
 export function createImportGraphBuilder(): ImportGraphBuilder {
 	return {
 		build(path: FilePath, tree: SyntaxTree): readonly ImportEdge[] {
-			return buildWithAst(path, tree) ?? buildWithPatterns(path, tree)
+			return (
+				buildWithAst(path, tree) ??
+				buildWithTreeSitter(path, tree) ??
+				buildWithPatterns(path, tree)
+			)
 		},
 	}
 }

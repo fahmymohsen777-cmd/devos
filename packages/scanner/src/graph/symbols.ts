@@ -15,6 +15,11 @@
 import type { FilePath, SymbolKind, SymbolRecord } from "../types.js"
 import type { SyntaxTree } from "../ast/index.js"
 import { getTypeScriptSourceFile, lineColOf, ts } from "../ast/ts-ast.js"
+import {
+	getTreeSitterTree,
+	treeSitterLineCol,
+	type TreeSitterNode,
+} from "../ast/tree-sitter.js"
 
 export interface SymbolExtractor {
 	/** Extract declared symbols from one file's syntax tree. */
@@ -70,6 +75,53 @@ function extractWithAst(path: FilePath, tree: SyntaxTree): readonly SymbolRecord
 	return out
 }
 
+/**
+ * Tree-sitter path (v1.2): Python and Go declarations by node type, so a
+ * `def` inside a docstring or a commented-out `func` can no longer invent
+ * a symbol. Returns undefined when no grammar parse was prepared.
+ */
+function extractWithTreeSitter(
+	path: FilePath,
+	tree: SyntaxTree,
+): readonly SymbolRecord[] | undefined {
+	const parsed = getTreeSitterTree(tree)
+	if (parsed === undefined) return undefined
+	const seen = new Set<string>()
+	const out: SymbolRecord[] = []
+	const push = (name: string, kind: SymbolKind, node: TreeSitterNode): void => {
+		const { line, column } = treeSitterLineCol(node)
+		const key = `${name}|${kind}|${line}`
+		if (seen.has(key)) return
+		seen.add(key)
+		out.push({
+			name,
+			kind,
+			provenance: { file: path, stage: "symbols", location: { line, column } },
+		})
+	}
+	const visit = (node: TreeSitterNode): void => {
+		if (tree.language === "python") {
+			if (node.type === "function_definition" || node.type === "class_definition") {
+				const name = node.childForFieldName("name")
+				if (name !== null) {
+					push(name.text, node.type === "class_definition" ? "class" : "function", name)
+				}
+			}
+		} else if (tree.language === "go") {
+			if (node.type === "function_declaration" || node.type === "method_declaration") {
+				const name = node.childForFieldName("name")
+				if (name !== null) push(name.text, "function", name)
+			} else if (node.type === "type_spec") {
+				const name = node.childForFieldName("name")
+				if (name !== null) push(name.text, "type", name)
+			}
+		}
+		for (const child of node.children) visit(child)
+	}
+	visit(parsed.rootNode)
+	return out
+}
+
 const PATTERNS: ReadonlyArray<{ re: RegExp; kind: SymbolKind }> = [
 	{ re: /^\s*def\s+([A-Za-z_][\w]*)/gm, kind: "function" },
 	{ re: /^\s*class\s+([A-Za-z_][\w]*)/gm, kind: "class" },
@@ -107,7 +159,11 @@ function extractWithPatterns(path: FilePath, tree: SyntaxTree): readonly SymbolR
 export function createSymbolExtractor(): SymbolExtractor {
 	return {
 		extract(path: FilePath, tree: SyntaxTree): readonly SymbolRecord[] {
-			return extractWithAst(path, tree) ?? extractWithPatterns(path, tree)
+			return (
+				extractWithAst(path, tree) ??
+				extractWithTreeSitter(path, tree) ??
+				extractWithPatterns(path, tree)
+			)
 		},
 	}
 }

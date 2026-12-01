@@ -1,6 +1,6 @@
 {
   "name": "devos-os",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "DevOS \u2014 the AI operating system for software development. Deterministic scanner, knowledge graph, persistent project memory, and minimal secret-free context packs for any LLM.",
   "license": "Apache-2.0",
   "type": "module",
@@ -31,6 +31,9 @@
   },
   "homepage": "https://github.com/fahmymohsen777-cmd/devos#readme",
   "dependencies": {
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "web-tree-sitter": "^0.27.2",
+    "tree-sitter-python": "^0.25.0",
+    "tree-sitter-go": "^0.25.0"
   }
 }

@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.2.0 — 2026-12-02
+
+### Scanner — real parsing for Python and Go
+- **Tree-sitter (WASM) grammars** now parse Python and Go, joining the
+  TypeScript compiler for TS/JS: symbols, imports and exports come from
+  a real syntax tree, so docstrings and comments can no longer invent
+  facts. This matters most for Python, whose quote-free imports the old
+  patterns could not see at all. Grammars ship as ordinary dependencies
+  (`web-tree-sitter` + the grammar packages) — no native binaries, so
+  the single-file npm bundle keeps working; loading is lazy and
+  fail-soft, and any other language keeps the pattern fallback.
+
+### Context — ranking v2
+- Relevance is **identifier-aware and IDF-weighted**: `authenticateUser`
+  tokenizes to {authenticate, user}, rare terms outweigh ubiquitous
+  ones, a file is scored by its path plus its best symbol (not a raw
+  count, so term-stuffing loses), and files import-coupled to a strong
+  match get a proximity boost. Still deterministic and fully offline.
+  An evaluation fixture where the old counter ranked the wrong file
+  first now ranks correctly, and is kept as a regression test.
+
+### Tests
+- New suites for **core** (4), **storage** (5), **provider-router** (5)
+  and **CLI end-to-end** (4: doctor, scan --json, memory surviving an
+  edit, ask redacting a secret fixture), plus **tree-sitter** scanner
+  tests (6). Every suite runs in CI. Totals: scanner 122 pass / 0 fail,
+  and 40 tests across the other eight suites.
+
 ## 1.1.1 — 2026-12-02
 
 ### Fixed

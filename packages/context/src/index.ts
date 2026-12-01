@@ -9,6 +9,13 @@
  * removed — the core re-verifies the guarantee on the way out by re-running
  * the security port's redaction over the assembled pack.
  *
+ * v1.2 upgrades:
+ *  - Ranking is identifier-aware and IDF-weighted (see {@link Ranker}):
+ *    `authenticateUser` tokenizes to {authenticate, user}, rare terms
+ *    outweigh ubiquitous ones, and files coupled to a top match through
+ *    the import graph get a proximity boost. Still fully deterministic
+ *    and offline — no embeddings, no API calls.
+ *
  * v1.1 upgrades:
  *  - When the caller supplies a `readFile` reader, the pack carries real code
  *    excerpts — windows around task-relevant lines — from the highest-ranked
@@ -205,11 +212,99 @@ function clamp01(value: number): number {
 	return value
 }
 
-function taskTerms(task: string): string[] {
-	return task
-		.toLowerCase()
-		.split(/[^a-z0-9_]+/)
-		.filter((term) => term.length >= 3)
+/** Identifier-aware tokenization that respects camelCase before lowering. */
+function tokenizeIdentifier(text: string): string[] {
+	const terms: string[] = []
+	for (const word of text.split(/[^A-Za-z0-9]+/)) {
+		if (word.length === 0) continue
+		const parts = word
+			.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+			.replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+			.replace(/([a-zA-Z])([0-9])/g, "$1 $2")
+			.replace(/([0-9])([a-zA-Z])/g, "$1 $2")
+			.split(/[\s_]+/)
+		for (const part of parts) {
+			const lower = part.toLowerCase()
+			if (lower.length >= 2) terms.push(lower)
+		}
+	}
+	return terms
+}
+
+/**
+ * Deterministic relevance ranker over one knowledge graph.
+ *
+ * v1.0/v1.1 counted raw `includes` matches of whole task words, which
+ * lets a file stuffed with a common word ("user") outrank the file the
+ * task is actually about ("authenticateUser"). The ranker instead:
+ *  - tokenizes task, paths and symbol names into identifier parts,
+ *  - weights each term by inverse document frequency across the graph's
+ *    fact nodes, so rare terms dominate common ones,
+ *  - scores a file by its path plus its BEST symbol (plus a damped sum
+ *    of the rest), so symbol count alone cannot stuff the ranking.
+ */
+class Ranker {
+	readonly #idf = new Map<string, number>()
+	readonly #taskTerms: readonly string[]
+
+	constructor(graph: KnowledgeGraph, task: string) {
+		this.#taskTerms = [...new Set(tokenizeIdentifier(task))]
+		const facts = graph.nodes.filter(
+			(node) => node.kind === "file" || node.kind === "symbol",
+		)
+		const df = new Map<string, number>()
+		for (const node of facts) {
+			for (const term of new Set(tokenizeIdentifier(node.label))) {
+				df.set(term, (df.get(term) ?? 0) + 1)
+			}
+		}
+		const n = Math.max(1, facts.length)
+		for (const term of this.#taskTerms) {
+			const d = df.get(term) ?? 0
+			this.#idf.set(term, Math.log(1 + (n - d + 0.5) / (d + 0.5)))
+		}
+	}
+
+	/** Weighted overlap between the task terms and one text's tokens. */
+	scoreText(text: string, boost: number): number {
+		const tokens = new Set(tokenizeIdentifier(text))
+		let score = 0
+		for (const term of this.#taskTerms) {
+			if (tokens.has(term)) score += (this.#idf.get(term) ?? 0) * boost
+		}
+		return score
+	}
+
+	/** Score a fact node for the listing: symbol names weigh most. */
+	scoreFact(node: KnowledgeNode): number {
+		if (node.kind === "symbol") {
+			const name = node.label.split(" (")[0] ?? node.label
+			const file = symbolFile(node.label) ?? ""
+			return this.scoreText(name, 2) + this.scoreText(file, 0.5)
+		}
+		return this.scoreText(node.label, 1)
+	}
+
+	/** Score a file node: path + best contained symbol + damped rest. */
+	scoreFile(node: KnowledgeNode, symbolNames: readonly string[]): number {
+		let best = 0
+		let rest = 0
+		for (const name of symbolNames) {
+			const value = this.scoreText(name, 2)
+			if (value > best) {
+				rest += best
+				best = value
+			} else {
+				rest += value
+			}
+		}
+		return this.scoreText(node.label, 1) + best + rest * 0.25
+	}
+
+	/** The task's tokenized terms (for excerpt line matching). */
+	get terms(): readonly string[] {
+		return this.#taskTerms
+	}
 }
 
 /** The file a symbol node belongs to, from its "name (kind) in file" label. */
@@ -233,13 +328,8 @@ async function buildKnowledgeFragment(
 	budget: number,
 ): Promise<string> {
 	const nodes = graph.nodes
-	const terms = taskTerms(task)
-	const relevance = (node: KnowledgeNode): number => {
-		const label = node.label.toLowerCase()
-		let score = 0
-		for (const term of terms) if (label.includes(term)) score += 1
-		return score
-	}
+	const ranker = new Ranker(graph, task)
+	const relevance = (node: KnowledgeNode): number => ranker.scoreFact(node)
 
 	const structural = nodes.filter(
 		(node) => node.kind !== "file" && node.kind !== "symbol",
@@ -270,7 +360,7 @@ async function buildKnowledgeFragment(
 	]
 
 	if (readFile !== undefined) {
-		const excerpts = await buildExcerpts(graph, terms, readFile, budget)
+		const excerpts = await buildExcerpts(graph, ranker, readFile, budget)
 		if (excerpts.length > 0) lines.push("", "## Code excerpts", ...excerpts)
 	}
 	return lines.join("\n")
@@ -285,10 +375,11 @@ async function buildKnowledgeFragment(
  */
 async function buildExcerpts(
 	graph: KnowledgeGraph,
-	terms: readonly string[],
+	ranker: Ranker,
 	readFile: NonNullable<CompileContextRequest["readFile"]>,
 	budget: number,
 ): Promise<string[]> {
+	const terms = ranker.terms
 	const byId = new Map(graph.nodes.map((node) => [node.id, node]))
 	const fileNodes = graph.nodes.filter((node) => node.kind === "file")
 	if (fileNodes.length === 0) return []
@@ -304,16 +395,28 @@ async function buildExcerpts(
 		symbolNamesByFile.set(file, list)
 	}
 
-	const score = (node: KnowledgeNode): number => {
-		const label = node.label.toLowerCase()
-		let value = 0
-		for (const term of terms) if (label.includes(term)) value += 2
-		for (const name of symbolNamesByFile.get(node.label) ?? []) {
-			const lower = name.toLowerCase()
-			for (const term of terms) if (lower.includes(term)) value += 1
+	const baseScore = (node: KnowledgeNode): number =>
+		ranker.scoreFile(node, symbolNamesByFile.get(node.label) ?? [])
+	const scores = new Map<string, number>(
+		fileNodes.map((node) => [node.id, baseScore(node)]),
+	)
+	// Proximity boost: a file coupled by an import edge to a strong match
+	// inherits part of its score, so the helper a matched file actually
+	// uses outranks a coincidental term match in an unrelated corner.
+	const maxScore = Math.max(0, ...scores.values())
+	if (maxScore > 0) {
+		for (const rel of graph.relationships) {
+			if (rel.kind !== "imports") continue
+			const from = scores.get(rel.from) ?? 0
+			const to = scores.get(rel.to) ?? 0
+			if (from >= 0.6 * maxScore && to > 0 && to < from) {
+				scores.set(rel.to, to + 0.3 * from)
+			} else if (to >= 0.6 * maxScore && from > 0 && from < to) {
+				scores.set(rel.from, from + 0.3 * to)
+			}
 		}
-		return value
 	}
+	const score = (node: KnowledgeNode): number => scores.get(node.id) ?? 0
 	const ranked = [...fileNodes].sort((a, b) => {
 		const byScore = score(b) - score(a)
 		if (byScore !== 0) return byScore

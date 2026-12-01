@@ -11,6 +11,11 @@
 import type { ExportRecord, FilePath } from "../types.js"
 import type { SyntaxTree } from "../ast/index.js"
 import { getTypeScriptSourceFile, lineColOf, ts } from "../ast/ts-ast.js"
+import {
+	getTreeSitterTree,
+	treeSitterLineCol,
+	type TreeSitterNode,
+} from "../ast/tree-sitter.js"
 
 export interface ExportGraphBuilder {
 	/** Extract export records from one file's syntax tree. */
@@ -88,6 +93,52 @@ function buildWithAst(path: FilePath, tree: SyntaxTree): readonly ExportRecord[]
 	return out
 }
 
+/**
+ * Tree-sitter path (v1.2): the public surface of a Python module is its
+ * top-level functions and classes; of a Go file, its capitalized
+ * top-level functions, methods and types (Go's own export rule).
+ */
+function buildWithTreeSitter(path: FilePath, tree: SyntaxTree): readonly ExportRecord[] | undefined {
+	const parsed = getTreeSitterTree(tree)
+	if (parsed === undefined) return undefined
+	const seen = new Set<string>()
+	const out: ExportRecord[] = []
+	const push = (name: string, node: TreeSitterNode): void => {
+		const key = `${name}|${node.startIndex}`
+		if (seen.has(key)) return
+		seen.add(key)
+		const { line, column } = treeSitterLineCol(node)
+		out.push({
+			module: path,
+			name,
+			provenance: { file: path, stage: "graph", location: { line, column } },
+		})
+	}
+	const isExportedGoName = (name: string): boolean => /^[A-Z]/.test(name)
+	if (tree.language === "python") {
+		for (const statement of parsed.rootNode.namedChildren) {
+			if (statement.type === "function_definition" || statement.type === "class_definition") {
+				const name = statement.childForFieldName("name")
+				if (name !== null) push(name.text, name)
+			}
+		}
+	} else if (tree.language === "go") {
+		const visit = (node: TreeSitterNode): void => {
+			if (
+				node.type === "function_declaration" ||
+				node.type === "method_declaration" ||
+				node.type === "type_spec"
+			) {
+				const name = node.childForFieldName("name")
+				if (name !== null && isExportedGoName(name.text)) push(name.text, name)
+			}
+			for (const child of node.children) visit(child)
+		}
+		visit(parsed.rootNode)
+	}
+	return out
+}
+
 const DECLARATION = /\bexport\s+(?:default\s+)?(?:async\s+)?(?:function\s*\*?|class|interface|type|enum|const|let|var)\s+([A-Za-z_$][\w$]*)/g
 const DEFAULT_EXPORT = /\bexport\s+default\b/g
 const LIST_EXPORT = /\bexport\s*\{([^}]*)\}/g
@@ -135,7 +186,11 @@ function buildWithPatterns(path: FilePath, tree: SyntaxTree): readonly ExportRec
 export function createExportGraphBuilder(): ExportGraphBuilder {
 	return {
 		build(path: FilePath, tree: SyntaxTree): readonly ExportRecord[] {
-			return buildWithAst(path, tree) ?? buildWithPatterns(path, tree)
+			return (
+				buildWithAst(path, tree) ??
+				buildWithTreeSitter(path, tree) ??
+				buildWithPatterns(path, tree)
+			)
 		},
 	}
 }

@@ -35,6 +35,18 @@ jobs:
       - name: Security test suite
         working-directory: packages/security
         run: node --import tsx/esm --test tests/*.test.ts
+      - name: Core test suite
+        working-directory: packages/core
+        run: node --import tsx/esm --test tests/*.test.ts
+      - name: Storage test suite
+        working-directory: packages/storage
+        run: node --import tsx/esm --test tests/*.test.ts
+      - name: Provider router test suite
+        working-directory: packages/provider-router
+        run: node --import tsx/esm --test tests/*.test.ts
+      - name: CLI end-to-end test suite
+        working-directory: apps/cli
+        run: node --import tsx/esm --test tests/*.test.ts
       - name: CLI smoke test
         run: |
           node apps/cli/dist/index.js doctor

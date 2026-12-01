@@ -67,6 +67,7 @@ import { createMetadataCollector } from "./metadata/index.js"
 import type { MetadataCollector } from "./metadata/index.js"
 
 import { createAstParser } from "./ast/index.js"
+import { prepareTreeSitterTree } from "./ast/tree-sitter.js"
 import type { AstParser, SyntaxTree } from "./ast/index.js"
 
 import {
@@ -934,6 +935,10 @@ export class Scanner {
 						} catch {
 							return EMPTY_DEEP_FACTS
 						}
+						// Python/Go: prepare the tree-sitter parse (async,
+						// fail-soft) so the extraction stages below can read
+						// real syntax instead of text patterns (v1.2).
+						await prepareTreeSitterTree(tree)
 						const fileSymbols = safeCall<readonly SymbolRecord[]>(
 							() => symbolExtractor.extract(record.path, tree),
 							[],
