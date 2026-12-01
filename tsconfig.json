@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "files": [],
+  "references": [
+    {
+      "path": "packages/domain"
+    },
+    {
+      "path": "packages/kernel"
+    },
+    {
+      "path": "packages/contracts"
+    },
+    {
+      "path": "packages/provider-sdk"
+    },
+    {
+      "path": "packages/plugin-sdk"
+    },
+    {
+      "path": "packages/core"
+    },
+    {
+      "path": "packages/knowledge"
+    },
+    {
+      "path": "packages/memory"
+    },
+    {
+      "path": "packages/context"
+    },
+    {
+      "path": "packages/provider-router"
+    },
+    {
+      "path": "packages/provider-openai"
+    },
+    {
+      "path": "packages/provider-gemini"
+    },
+    {
+      "path": "packages/provider-anthropic"
+    },
+    {
+      "path": "packages/security"
+    },
+    {
+      "path": "packages/storage"
+    },
+    {
+      "path": "packages/config"
+    },
+    {
+      "path": "packages/diagnostics"
+    },
+    {
+      "path": "packages/plugin-host"
+    },
+    {
+      "path": "packages/scanner"
+    },
+    {
+      "path": "packages/scanner-port"
+    },
+    {
+      "path": "apps/cli"
+    },
+    {
+      "path": "examples/composition-root"
+    }
+  ]
+}

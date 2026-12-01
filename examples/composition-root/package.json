@@ -1,0 +1,26 @@
+{
+  "name": "@devos/example-composition-root",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Reference composition root \u2014 wires the DevOS Core Engine to every capability through its contract. Demonstrates dependency injection and the inward dependency rule.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": { "build": "tsc -b", "clean": "tsc -b --clean" },
+  "dependencies": {
+    "@devos/domain": "*",
+    "@devos/kernel": "*",
+    "@devos/contracts": "*",
+    "@devos/core": "*",
+    "@devos/knowledge": "*",
+    "@devos/memory": "*",
+    "@devos/context": "*",
+    "@devos/provider-router": "*",
+    "@devos/security": "*",
+    "@devos/storage": "*",
+    "@devos/config": "*",
+    "@devos/diagnostics": "*"
+  }
+}

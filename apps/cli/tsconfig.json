@@ -1,0 +1,72 @@
+{
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  "extends": "../../tsconfig.base.json",
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../../packages/domain"
+    },
+    {
+      "path": "../../packages/kernel"
+    },
+    {
+      "path": "../../packages/contracts"
+    },
+    {
+      "path": "../../packages/core"
+    },
+    {
+      "path": "../../packages/knowledge"
+    },
+    {
+      "path": "../../packages/memory"
+    },
+    {
+      "path": "../../packages/context"
+    },
+    {
+      "path": "../../packages/provider-router"
+    },
+    {
+      "path": "../../packages/provider-openai"
+    },
+    {
+      "path": "../../packages/provider-sdk"
+    },
+    {
+      "path": "../../packages/provider-gemini"
+    },
+    {
+      "path": "../../packages/provider-anthropic"
+    },
+    {
+      "path": "../../packages/security"
+    },
+    {
+      "path": "../../packages/storage"
+    },
+    {
+      "path": "../../packages/config"
+    },
+    {
+      "path": "../../packages/diagnostics"
+    },
+    {
+      "path": "../../packages/scanner"
+    },
+    {
+      "path": "../../packages/scanner-port"
+    },
+    {
+      "path": "../../packages/plugin-host"
+    },
+    {
+      "path": "../../packages/plugin-sdk"
+    }
+  ]
+}

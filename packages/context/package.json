@@ -1,0 +1,28 @@
+{
+  "name": "@devos/context",
+  "version": "1.0.0",
+  "description": "DevOS context capability — the Context Compiler that assembles minimal, secret-free Context Packs and computes the Context Score (AI_CONTEXT_ENGINE).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean"
+  },
+  "dependencies": {
+    "@devos/contracts": "*",
+    "@devos/domain": "*",
+    "@devos/kernel": "*",
+    "gpt-tokenizer": "^4.1.2"
+  }
+}

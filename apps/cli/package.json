@@ -1,0 +1,64 @@
+{
+  "name": "@devos/cli",
+  "version": "1.0.0",
+  "description": "DevOS command-line interface \u2014 the production-ready composition root that drives the deterministic @devos/scanner engine.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "devos": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "dev": "node --import tsx/esm src/index.ts",
+    "devos": "node --import tsx/esm src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js",
+    "clean": "rm -rf dist"
+  },
+  "keywords": [
+    "devos",
+    "cli",
+    "scanner",
+    "static-analysis",
+    "developer-tools"
+  ],
+  "dependencies": {
+    "@devos/config": "*",
+    "@devos/context": "*",
+    "@devos/contracts": "*",
+    "@devos/core": "*",
+    "@devos/diagnostics": "*",
+    "@devos/domain": "*",
+    "@devos/kernel": "*",
+    "@devos/knowledge": "*",
+    "@devos/memory": "*",
+    "@devos/provider-openai": "*",
+    "@devos/provider-router": "*",
+    "@devos/scanner": "file:../../packages/scanner",
+    "@devos/scanner-port": "*",
+    "@devos/security": "*",
+    "@devos/storage": "*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "commander": "^15.0.0",
+    "gpt-tokenizer": "^4.1.2",
+    "@devos/provider-anthropic": "*",
+    "@devos/provider-gemini": "*",
+    "@devos/provider-sdk": "*",
+    "@devos/plugin-host": "*",
+    "@devos/plugin-sdk": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "tsx": "^4.23.1",
+    "typescript": "^5.4.0"
+  }
+}

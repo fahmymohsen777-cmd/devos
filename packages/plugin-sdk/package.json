@@ -1,0 +1,21 @@
+{
+  "name": "@devos/plugin-sdk",
+  "version": "1.0.0",
+  "description": "DevOS plugin contract surface and Plugin Capability Manifest definition. Third-party extensions are written against this boundary (PLUGIN_SYSTEM_SPECIFICATION).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean"
+  },
+  "dependencies": {
+    "@devos/kernel": "*",
+    "@devos/contracts": "*"
+  }
+}

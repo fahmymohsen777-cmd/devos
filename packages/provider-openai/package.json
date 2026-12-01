@@ -1,0 +1,19 @@
+{
+  "name": "@devos/provider-openai",
+  "version": "1.0.0",
+  "description": "DevOS provider adapter for OpenAI-compatible chat-completions APIs. Bring-your-own-key, no vendor lock-in — a replaceable edge consumer of Context Packs conforming to the Provider Abstraction Layer.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "scripts": { "build": "tsc -b", "clean": "tsc -b --clean" },
+  "dependencies": {
+    "@devos/domain": "*",
+    "@devos/kernel": "*",
+    "@devos/provider-sdk": "*"
+  }
+}

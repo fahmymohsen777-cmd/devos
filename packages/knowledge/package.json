@@ -1,0 +1,19 @@
+{
+  "name": "@devos/knowledge",
+  "version": "1.0.0",
+  "description": "DevOS knowledge capability \u2014 the deterministic Knowledge Graph: structured truth with provenance and confidence (KNOWLEDGE_GRAPH_SPECIFICATION).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "scripts": { "build": "tsc -b", "clean": "tsc -b --clean" },
+  "dependencies": {
+    "@devos/domain": "*",
+    "@devos/kernel": "*",
+    "@devos/contracts": "*"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "@devos/provider-anthropic",
+  "version": "1.0.0",
+  "description": "DevOS provider adapter for the Anthropic Messages API (Claude). Bring-your-own-key \u2014 a replaceable edge consumer of Context Packs.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean"
+  },
+  "dependencies": {
+    "@devos/domain": "*",
+    "@devos/kernel": "*",
+    "@devos/provider-sdk": "*"
+  }
+}

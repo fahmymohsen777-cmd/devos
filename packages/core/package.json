@@ -1,0 +1,19 @@
+{
+  "name": "@devos/core",
+  "version": "1.0.0",
+  "description": "DevOS Core Engine \u2014 the orchestration heart. Owns the request lifecycle and composes capabilities through their contracts (never their implementations).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "scripts": { "build": "tsc -b", "clean": "tsc -b --clean" },
+  "dependencies": {
+    "@devos/domain": "*",
+    "@devos/kernel": "*",
+    "@devos/contracts": "*"
+  }
+}

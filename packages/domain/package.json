@@ -1,0 +1,17 @@
+{
+  "name": "@devos/domain",
+  "version": "1.0.0",
+  "description": "DevOS domain layer \u2014 entities, value objects, and ubiquitous language. Depends on nothing (the center of Clean Architecture).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean"
+  }
+}

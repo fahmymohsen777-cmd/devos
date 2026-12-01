@@ -1,0 +1,22 @@
+{
+  "name": "@devos/provider-sdk",
+  "version": "1.0.0",
+  "description": "DevOS Provider Abstraction Layer contract \u2014 the boundary every AI provider satisfies. Provider integrations conform to this; the core consumes normalized intelligence through it.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean"
+  },
+  "dependencies": {
+    "@devos/domain": "*",
+    "@devos/kernel": "*",
+    "@devos/contracts": "*"
+  }
+}

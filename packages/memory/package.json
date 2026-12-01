@@ -1,0 +1,19 @@
+{
+  "name": "@devos/memory",
+  "version": "1.0.0",
+  "description": "DevOS project memory capability \u2014 validated, confidence-scored learned experience, always subordinate to the Knowledge Graph (PROJECT_MEMORY_SPECIFICATION).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "scripts": { "build": "tsc -b", "clean": "tsc -b --clean" },
+  "dependencies": {
+    "@devos/domain": "*",
+    "@devos/kernel": "*",
+    "@devos/contracts": "*"
+  }
+}

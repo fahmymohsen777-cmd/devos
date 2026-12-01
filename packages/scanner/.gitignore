@@ -1,0 +1,12 @@
+# Build output
+dist/
+*.tsbuildinfo
+
+# Dependencies
+node_modules/
+
+# DevOS working / cache state (never scanned, never committed)
+.devos/
+
+# OS / editor noise
+.DS_Store

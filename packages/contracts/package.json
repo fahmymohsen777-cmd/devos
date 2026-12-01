@@ -1,0 +1,21 @@
+{
+  "name": "@devos/contracts",
+  "version": "1.0.0",
+  "description": "DevOS contracts layer \u2014 the declared boundaries between modules (inputs, outputs, guarantees, errors). Capabilities implement these; consumers depend on them.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean"
+  },
+  "dependencies": {
+    "@devos/domain": "*",
+    "@devos/kernel": "*"
+  }
+}

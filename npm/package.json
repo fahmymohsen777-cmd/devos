@@ -1,0 +1,33 @@
+{
+  "name": "devos-os",
+  "version": "1.0.0",
+  "description": "DevOS — the AI operating system for software development. Deterministic scanner, knowledge graph, persistent project memory, and minimal secret-free context packs for any LLM.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "devos": "./dist/devos.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "ai",
+    "cli",
+    "developer-tools",
+    "llm",
+    "mcp",
+    "model-context-protocol",
+    "context-engineering",
+    "codebase",
+    "knowledge-graph",
+    "typescript"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fahmymohsen777-cmd/devos.git"
+  },
+  "homepage": "https://github.com/fahmymohsen777-cmd/devos#readme"
+}

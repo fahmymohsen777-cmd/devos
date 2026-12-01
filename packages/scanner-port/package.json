@@ -1,0 +1,28 @@
+{
+  "name": "@devos/scanner-port",
+  "version": "1.0.0",
+  "description": "Adapter that binds the deterministic @devos/scanner engine to the DevOS ScannerPort contract, mapping its rich result into a minimal, provenance-ready ScanReport.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@devos/scanner": "file:../scanner",
+    "@devos/contracts": "*",
+    "@devos/domain": "*",
+    "@devos/kernel": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "typescript": "^5.4.0"
+  }
+}

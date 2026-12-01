@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "rootDir": "src", "outDir": "dist" },
+  "include": ["src"],
+  "references": [
+    { "path": "../../packages/domain" },
+    { "path": "../../packages/kernel" },
+    { "path": "../../packages/contracts" },
+    { "path": "../../packages/core" },
+    { "path": "../../packages/knowledge" },
+    { "path": "../../packages/memory" },
+    { "path": "../../packages/context" },
+    { "path": "../../packages/provider-router" },
+    { "path": "../../packages/security" },
+    { "path": "../../packages/storage" },
+    { "path": "../../packages/config" },
+    { "path": "../../packages/diagnostics" }
+  ]
+}

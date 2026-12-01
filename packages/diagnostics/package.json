@@ -1,0 +1,18 @@
+{
+  "name": "@devos/diagnostics",
+  "version": "1.0.0",
+  "description": "DevOS diagnostics capability \u2014 developer-owned health, integrity, confidence, and performance signals (DEPLOYMENT_SPECIFICATION). Contains no secrets and leaks no project content.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "scripts": { "build": "tsc -b", "clean": "tsc -b --clean" },
+  "dependencies": {
+    "@devos/kernel": "*",
+    "@devos/contracts": "*"
+  }
+}

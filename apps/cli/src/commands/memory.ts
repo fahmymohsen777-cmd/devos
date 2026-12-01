@@ -1,0 +1,95 @@
+/**
+ * `devos remember <path> "<note>"` and `devos recall <path> [query]` — the
+ * persistent Project Memory surface.
+ *
+ * Both commands identify the project by its stable fingerprint id, so a note
+ * remembered in one run is recalled in any later run: MemoryService persists
+ * through the FileStorage boundary wired in the composition root.
+ */
+
+import type { Command } from "commander"
+
+import { confidence } from "@devos/domain"
+import type { MemoryKind } from "@devos/domain"
+import { isErr } from "@devos/kernel"
+
+import { buildEngine } from "../composition.js"
+import { CliError, EXIT, Logger, color } from "../utils/index.js"
+import { runScan } from "./scan.js"
+import { stableProjectId } from "./project-id.js"
+
+const KINDS: readonly MemoryKind[] = ["decision", "convention", "correction", "preference"]
+
+interface RememberOptions {
+	readonly kind?: string
+	readonly confidence?: string
+}
+
+/** Register the `remember` and `recall` commands on the given program. */
+export function registerMemoryCommands(program: Command, logger: Logger): void {
+	program
+		.command("remember")
+		.description("Store a note in the project's persistent memory")
+		.argument("<path>", "path to the project root")
+		.argument("<note>", "the decision / convention / correction to remember")
+		.option("--kind <kind>", "decision | convention | correction | preference", "decision")
+		.option("--confidence <n>", "confidence in [0, 1]", "0.9")
+		.action(async (targetPath: string, note: string, options: RememberOptions) => {
+			const kind = (KINDS as readonly string[]).includes(options.kind ?? "")
+				? (options.kind as MemoryKind)
+				: "decision"
+			const parsed = Number.parseFloat(options.confidence ?? "0.9")
+			const level = Number.isFinite(parsed) ? Math.min(1, Math.max(0, parsed)) : 0.9
+
+			const result = await runScan(targetPath, {}, logger)
+			const projectId = stableProjectId(String(result.projectFingerprint.hash))
+			const engine = buildEngine()
+			const saved = await engine.dependencies.memory.remember({
+				projectId,
+				record: {
+					projectId,
+					kind,
+					summary: note,
+					confidence: confidence(level),
+					provenance: { source: "cli", detail: "devos remember" },
+				},
+			})
+			if (isErr(saved)) {
+				throw new CliError(saved.error.message, EXIT.ERROR)
+			}
+			logger.success(`Remembered (${kind}) for ${result.project ? "this project" : "project"}: ${note}`)
+			process.stdout.write(`${color.dim(`id: ${saved.value.id}`)}\n`)
+		})
+
+	program
+		.command("recall")
+		.description("Recall notes from the project's persistent memory")
+		.argument("<path>", "path to the project root")
+		.argument("[query]", "optional search words")
+		.option("--json", "emit the records as JSON on stdout")
+		.action(async (targetPath: string, query: string | undefined, options: { json?: boolean }) => {
+			const result = await runScan(targetPath, {}, logger)
+			const projectId = stableProjectId(String(result.projectFingerprint.hash))
+			const engine = buildEngine()
+			const recalled = await engine.dependencies.memory.recall({
+				projectId,
+				...(query !== undefined ? { query } : {}),
+			})
+			if (isErr(recalled)) {
+				throw new CliError(recalled.error.message, EXIT.ERROR)
+			}
+			if (options.json === true) {
+				process.stdout.write(`${JSON.stringify(recalled.value, null, 2)}\n`)
+				return
+			}
+			if (recalled.value.length === 0) {
+				logger.info("No memory stored for this project yet. Add some with: devos remember <path> \"<note>\"")
+				return
+			}
+			for (const record of recalled.value) {
+				process.stdout.write(
+					`${color.bold(`[${record.kind}]`)} ${record.summary} ${color.dim(`(confidence ${record.confidence.toFixed(2)}, ${record.learnedAt.slice(0, 10)})`)}\n`,
+				)
+			}
+		})
+}
