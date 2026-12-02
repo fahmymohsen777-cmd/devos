@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.4.0 — 2026-12-02
+
+### Added
+- **Claude Code hooks: survive auto-compact.** Anthropic moved Claude
+  Code's auto-compact trigger for 1M-context models from ~97% of the
+  window down to 40%, and compaction replaces the whole conversation
+  with a summary — early-session detail is lost. DevOS memory lives on
+  disk, and now hooks wire it into that lifecycle:
+  - `devos hooks install` merges two hook entries into
+    `./.claude/settings.json` — a `PreCompact` hook and a
+    `SessionStart` hook (matchers `compact` and `startup`). Existing
+    settings and other tools' hooks are preserved; re-running changes
+    nothing (idempotent). `devos hooks` with no argument prints the
+    snippet for manual installation.
+  - `devos hook precompact` (the PreCompact hook) saves a session
+    snapshot — timestamp, trigger, session id, transcript path, git
+    branch + uncommitted-file count — into the project's DevOS store,
+    through the same storage boundary Project Memory uses. The last
+    10 snapshots are retained.
+  - `devos hook sessionstart` (the SessionStart hook) injects a
+    compact recall briefing as `additionalContext`: the latest
+    snapshot, the top project memories, and a one-line knowledge-graph
+    summary, capped at ~110 lines / 6 KB. When there is nothing worth
+    injecting it prints nothing.
+  - Both hook entry points are fail-soft by contract: garbage or
+    missing stdin is tolerated, internal errors are swallowed, stdout
+    stays clean, and the exit code is always 0 — a hook must never
+    break the host tool.
+  - Honest limit, stated in the README: the snapshot is a briefing,
+    not the full transcript.
+
+### Tests
+- New CLI suite file `hooks.test.ts` (9 tests): precompact saves a
+  snapshot and exits 0, garbage/absent stdin still exits 0 silently,
+  sessionstart emits valid hook JSON containing the snapshot,
+  sessionstart with no memory prints nothing, remembered notes surface
+  in the briefing, the manual-install snippet, and install
+  create/merge/idempotency against pre-existing settings. Totals:
+  scanner 131 pass / 0 fail / 25 todo; CLI 17; all other suites green —
+  186 pass, 0 fail across 211 tests.
+
 ## 1.3.0 — 2026-12-02
 
 ### Added

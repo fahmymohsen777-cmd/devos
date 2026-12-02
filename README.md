@@ -61,6 +61,7 @@ node apps/cli/dist/index.js scan .
 | `devos remember <path> "<note>"` | Store a note in persistent Project Memory |
 | `devos recall <path> [query]` | Recall memory, relevance-ranked |
 | `devos watch <path>` | Live re-scan on file changes |
+| `devos hooks install` | Wire the compaction-survival hooks into Claude Code (`.claude/settings.json`) |
 | `devos mcp` | Run DevOS as an MCP server (stdio) |
 | `devos plugins <path>` | Discover, load and activate local plugins |
 | `devos doctor` | Verify the installation |
@@ -76,6 +77,23 @@ node apps/cli/dist/index.js scan .
 ```
 
 Your agent gets five tools — `devos_scan`, `devos_pack`, `devos_ask`, `devos_remember`, `devos_recall` — backed by the same durable memory the CLI uses. Notes your agent writes in one session are there in the next.
+
+## Surviving Claude Code auto-compact
+
+Claude Code's auto-compact now triggers far earlier than it used to (at 40% of a 1M-token window, down from ~97%) — and compaction replaces the **whole conversation** with a summary. Fine detail from earlier in the session — the exact error, the file read an hour ago, the decision and its reason — can quietly vanish, and the agent resumes from the summary alone.
+
+DevOS keeps project memory on disk, outside the chat. Two Claude Code hooks close the loop:
+
+```bash
+npx devos-os hooks install   # merges into ./.claude/settings.json, idempotently
+```
+
+- **`PreCompact` → `devos hook precompact`** — right before any compaction (auto or manual), DevOS saves a session snapshot to the project's store: timestamp, trigger, session id, transcript path, and the git state (branch + uncommitted file count).
+- **`SessionStart` (sources `compact` and `startup`) → `devos hook sessionstart`** — the new session opens with a compact recall briefing injected as context: the latest snapshot, your top project memories, and a one-line knowledge-graph summary. The agent starts from facts, not amnesia.
+
+Both hooks are fail-soft by contract: they never print noise, never fail, and always exit 0, whatever the input. `devos hooks` with no argument prints the settings snippet for manual installation.
+
+Honest limits: the snapshot is a **briefing, not the full transcript** — it records where the session was and what the project knows, not every word said. The transcript itself stays on disk at the recorded path if you need the verbatim history.
 
 ## Providers
 

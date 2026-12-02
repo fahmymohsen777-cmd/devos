@@ -20,6 +20,7 @@ import { registerPackCommand } from "./pack.js"
 import { registerWatchCommand } from "./watch.js"
 import { registerMcpCommand } from "./mcp.js"
 import { registerPluginsCommand } from "./plugins.js"
+import { registerHookCommands } from "./hooks.js"
 
 export { registerScanCommand } from "./scan.js"
 export { registerAnalyzeCommand } from "./analyze.js"
@@ -31,6 +32,7 @@ export { registerPackCommand } from "./pack.js"
 export { registerWatchCommand } from "./watch.js"
 export { registerMcpCommand } from "./mcp.js"
 export { registerPluginsCommand } from "./plugins.js"
+export { registerHookCommands } from "./hooks.js"
 
 /** Register every DevOS command on the given program. */
 export function registerCommands(program: Command, logger: Logger): void {
@@ -44,4 +46,5 @@ export function registerCommands(program: Command, logger: Logger): void {
 	registerWatchCommand(program, logger)
 	registerMcpCommand(program, logger)
 	registerPluginsCommand(program, logger)
+	registerHookCommands(program, logger)
 }
