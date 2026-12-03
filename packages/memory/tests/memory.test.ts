@@ -64,6 +64,55 @@ test("memory persists through storage across service instances", async () => {
 	}
 })
 
+test("v1.5 regression: a multi-word query finds the memory (no dilution)", async () => {
+	// Live-demo issue #1 (2026-12-04): the stored Wazafly decision was
+	// missed by the three-word query "payment deploy prices" while the
+	// single word "payment" found it. Extra terms must never push a
+	// matching memory below the threshold.
+	const memory = new MemoryService()
+	await memory.remember(
+		note(
+			"Wazafly live DB is Supabase project cvbank. Plan prices in DB are 0/850/2050 EGP and are NOT final yet. Payment is manual transfer with receipt approval. Deploy rule: always use build-vercel-output.sh --deploy.",
+		),
+	)
+	const recalled = await memory.recall({ projectId: PROJECT, query: "payment deploy prices" })
+	assert.equal(recalled.ok, true)
+	assert.equal(recalled.ok && recalled.value.length, 1)
+})
+
+test("v1.5 regression: a memory matching only one of several query terms is still recalled", async () => {
+	const memory = new MemoryService()
+	await memory.remember(note("Releases are published on Fridays"))
+	const recalled = await memory.recall({
+		projectId: PROJECT,
+		query: "fridays zanzibar quokka",
+	})
+	assert.equal(recalled.ok, true)
+	assert.equal(recalled.ok && recalled.value.length, 1)
+})
+
+test("v1.5 regression: query terms tolerate surrounding punctuation", async () => {
+	const memory = new MemoryService()
+	await memory.remember(note("Payment is manual transfer with receipt approval"))
+	const recalled = await memory.recall({ projectId: PROJECT, query: '"payment?" transfer,' })
+	assert.equal(recalled.ok, true)
+	assert.equal(recalled.ok && recalled.value.length, 1)
+})
+
+test("a query with no match returns empty while the project still has memories", async () => {
+	// The service-level distinction the CLI message fix relies on:
+	// "no match for this query" (empty here, non-empty unfiltered) vs
+	// "no memory stored at all" (empty either way).
+	const memory = new MemoryService()
+	await memory.remember(note("Always run tests before shipping"))
+	const missed = await memory.recall({ projectId: PROJECT, query: "zanzibar" })
+	assert.equal(missed.ok, true)
+	assert.equal(missed.ok && missed.value.length, 0)
+	const all = await memory.recall({ projectId: PROJECT })
+	assert.equal(all.ok, true)
+	assert.equal(all.ok && all.value.length, 1)
+})
+
 test("projects are isolated from each other", async () => {
 	const memory = new MemoryService()
 	await memory.remember(note("Note for project A"))
