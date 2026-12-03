@@ -87,7 +87,10 @@ export class MemoryService implements MemoryPort {
 		if (query === undefined || query.length === 0) {
 			return ok([...list].sort(byConfidenceThenRecency))
 		}
-		const terms = query.split(/\s+/).filter((term) => term.length > 0)
+		const terms = queryTerms(query)
+		if (terms.length === 0) {
+			return ok([...list].sort(byConfidenceThenRecency))
+		}
 		const scored = list
 			.map((record) => ({ record, score: relevance(record, terms) }))
 			.filter((entry) => entry.score > 0)
@@ -112,6 +115,33 @@ export class MemoryService implements MemoryPort {
 	}
 }
 
+/**
+ * Split a recall query into matchable terms.
+ *
+ * Terms are lowercased and stripped of surrounding punctuation, so a
+ * natural multi-word query — `"payment deploy prices"`, `payment?`,
+ * `deploy,` — still matches the plain words inside a stored summary.
+ */
+export function queryTerms(query: string): string[] {
+	const terms = query
+		.toLowerCase()
+		.split(/\s+/)
+		.map((term) => term.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""))
+		.filter((term) => term.length > 0)
+	return [...new Set(terms)]
+}
+
+/**
+ * Relevance of one record to the query terms: the number of distinct
+ * terms that appear in the record.
+ *
+ * v1.5 (live-demo issue #1): the score is deliberately *monotonic* — it
+ * counts matched terms and a record matches when at least one term hits.
+ * Extra query terms can only raise a record's score, never dilute a
+ * strong match below the threshold (the earlier failure mode, where a
+ * three-word query missed a memory that a one-word query found). A
+ * ratio-style score (matched / total terms) must never be used here.
+ */
 function relevance(record: MemoryRecord, terms: readonly string[]): number {
 	const haystack = `${record.kind} ${record.summary}`.toLowerCase()
 	let score = 0
