@@ -92,6 +92,20 @@ export function registerMemoryCommands(program: Command, logger: Logger): void {
 				return
 			}
 			if (recalled.value.length === 0) {
+				// v1.5 (live-demo issue #1): never claim "no memory stored"
+				// when the store has records and only the query missed.
+				// Count the project's memories with an unfiltered recall so
+				// the two situations read differently.
+				if (query !== undefined && query.trim().length > 0) {
+					const all = await engine.dependencies.memory.recall({ projectId })
+					const total = isErr(all) ? 0 : all.value.length
+					if (total > 0) {
+						logger.info(
+							`No memory matched "${query}" — this project has ${total} stored ${total === 1 ? "memory" : "memories"}. Try a single distinctive word, or run recall without a query to list them all.`,
+						)
+						return
+					}
+				}
 				logger.info("No memory stored for this project yet. Add some with: devos remember <path> \"<note>\"")
 				return
 			}
