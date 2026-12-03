@@ -1,5 +1,67 @@
 # Changelog
 
+## 1.5.0 — 2026-12-04
+
+The live-demo fix release. On 2026-12-04 DevOS was run live, for the
+first time, on a real production codebase (Wazafly) in front of its
+owner — and the demo surfaced four real bugs, all fixed here.
+
+### Fixed
+- **Recall could not find memory that existed (issue #1, HIGH).**
+  `devos recall <project> "payment deploy prices"` answered "No memory
+  stored for this project yet" while the memory was right there — and
+  the one-word query `payment` found it. Two root causes:
+  - The durable store lived under `<cwd>/.devos/storage`, so memory
+    silently depended on the directory the command was invoked from.
+    The default store is now anchored to the user's home directory
+    (`~/.devos/storage`, still overridable with `DEVOS_STORAGE_DIR`),
+    keyed by the project's stable id as before.
+  - Recall scoring is now explicitly monotonic (matched-term count,
+    match on ≥ 1 term): extra query terms can only raise a record's
+    score, never dilute a strong match below the threshold. Query terms
+    also tolerate surrounding punctuation (`payment?`, `prices,`).
+  - The CLI message distinguishes the two empty results: "No memory
+    stored for this project yet" only when the store is truly empty,
+    otherwise `No memory matched "<query>" — this project has N stored
+    memories`, with a hint to try a single distinctive word.
+- **Packs opened with generic noise (issue #2).** Every structural
+  graph node used to be listed before the ranked facts, and language
+  concept nodes carry confidence 1.00 — so ask/pack output opened with
+  css, html, javascript, json… and pushed the real symbols down. The
+  Context Compiler now lists the ranked files/symbols first and
+  compacts structural context into two summary lines after them
+  (`project … · languages: …` and `dependencies (N): …`).
+- **Counts contradicted each other across commands (issue #3).** On
+  the same project `analyze` said 1,175 symbols / 225 imports while
+  `pack` said 1,042 / 219: the scanner counts raw occurrences, the
+  graph counts unique symbols (by file#name) and unique import edges
+  (by from->to), and nothing said so. Every surface now labels its
+  counts: `analyze` shows raw and unique side by side, `pack`'s
+  summary and section headings state "unique" and carry the raw
+  totals alongside, and the ask/pack totals line spells out files,
+  unique symbols, concepts and dependencies.
+- **`ask` without a provider read as broken (issue #4).** The offline
+  behavior is unchanged (no key → no network call → the pack is the
+  result), but the command now closes with an explicit explanation:
+  nothing failed, the pack is the complete result and is ready to
+  paste into any AI chat, and setting `GEMINI_API_KEY` (free tier),
+  `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` makes `ask` return a direct
+  answer instead.
+
+### Tests
+- 9 new regression tests: memory — multi-word recall finds the memory,
+  one-of-several-term matches still recall, punctuation-tolerant terms,
+  no-match vs no-memory distinction at the service level; context —
+  generic concepts never head the pack and the totals line labels its
+  counts; CLI e2e — recall finds memory from any working directory,
+  the two recall messages, the ask no-provider explanation, and
+  analyze↔pack count reconciliation.
+- Totals: 220 tests — scanner 129 pass / 2 fail / 25 todo (the 2 fails
+  are the pre-existing permission-error traversal tests, which cannot
+  fail as expected when the suite runs as root; green in CI), all other
+  suites fully green: 193 pass, 0 fail outside that environment
+  artifact.
+
 ## 1.4.0 — 2026-12-02
 
 ### Added
