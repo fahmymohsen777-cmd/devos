@@ -102,8 +102,19 @@ export function registerAskCommand(program: Command, logger: Logger): void {
 				)
 			} else {
 				process.stdout.write(`${section("Context Pack (no provider configured)")}\n${pack.content}\n`)
+				// v1.5 (live-demo issue #4): close with an explicit
+				// explanation — up to v1.4 the pack simply stopped and a
+				// first-time user read the command as broken. The offline
+				// pack behavior itself is unchanged and intentional.
 				logger.info(
-					"No AI provider key is set, so no network call was made. Set OPENAI_API_KEY (and optionally OPENAI_BASE_URL / OPENAI_MODEL) to get an answer instead of the pack.",
+					[
+						"No AI provider is configured, so DevOS made no network call and the context pack above is the complete result — nothing failed.",
+						"The pack is the minimal, secret-free context for your task, ready to paste into any AI chat.",
+						"To get a direct answer from `ask` instead, set one provider key and re-run:",
+						"  GEMINI_API_KEY=<key>     (Google Gemini — has a free tier)",
+						"  ANTHROPIC_API_KEY=<key>  (Anthropic Claude)",
+						"  OPENAI_API_KEY=<key>    (OpenAI or any compatible endpoint, via OPENAI_BASE_URL / OPENAI_MODEL)",
+					].join("\n"),
 				)
 			}
 		})
