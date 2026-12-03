@@ -143,6 +143,54 @@ test("excerpts are redacted by the compiler, not rejected downstream (v1.1.1 reg
 	assert.ok(pack.value.content.includes("export function authenticateUser"))
 })
 
+const structuralGraph: KnowledgeGraph = {
+	projectId: PROJECT,
+	nodes: [
+		{ id: "kn_project_fixture#project", kind: "concept", label: "fixture", confidence: 1, provenance: { source: "test" } },
+		{ id: "kn_project_fixture#lang:css", kind: "concept", label: "css", confidence: 1, provenance: { source: "test" } },
+		{ id: "kn_project_fixture#lang:typescript", kind: "concept", label: "typescript", confidence: 1, provenance: { source: "test" } },
+		{ id: "kn_project_fixture#dep:react", kind: "dependency", label: "react", confidence: 0.95, provenance: { source: "test" } },
+		{ id: "n-a", kind: "file", label: "src/a.ts", confidence: 1, provenance: { source: "test" } },
+		{
+			id: "n-sym",
+			kind: "symbol",
+			label: "usedFn (function) in src/a.ts",
+			confidence: 0.95,
+			provenance: { source: "test" },
+		},
+	],
+	relationships: [],
+} as unknown as KnowledgeGraph
+const structuralKnowledge: KnowledgePort = {
+	build: async () => ok(structuralGraph),
+	query: async () => ok(structuralGraph),
+}
+
+test("v1.5 regression: generic language concepts never head the pack (issue #2)", async () => {
+	// Up to v1.4 every structural node was listed before the ranked
+	// facts, and language concepts carry confidence 1.00 — so packs
+	// opened with css/html/javascript noise. Facts must come first and
+	// the structural context must be compacted into summary lines.
+	const compiler = new ContextCompiler({ knowledge: structuralKnowledge, memory })
+	const pack = await compiler.compile({ projectId: PROJECT, task: "how does usedFn work" })
+	assert.equal(pack.ok, true)
+	if (!pack.ok) return
+	const content = pack.value.content
+	assert.ok(!content.includes("- (concept) css"), "no per-node concept lines")
+	assert.ok(!content.includes("- (concept) typescript"), "no per-node concept lines")
+	assert.ok(!content.includes("- (dependency) react"), "no per-node dependency lines")
+	const symbolAt = content.indexOf("- (symbol) usedFn (function) in src/a.ts")
+	const languagesAt = content.indexOf("languages: css, typescript")
+	const depsAt = content.indexOf("- dependencies (1): react")
+	assert.ok(symbolAt !== -1, "the real symbol is listed")
+	assert.ok(languagesAt > symbolAt, "language summary follows the facts")
+	assert.ok(depsAt > symbolAt, "dependency summary follows the facts")
+	// Issue #3: the totals line labels what each count counts.
+	assert.ok(content.includes("unique symbols 1"), "totals line labels unique symbols")
+	assert.ok(content.includes("concepts 3"), "totals line counts concepts")
+	assert.ok(content.includes("dependencies 1"), "totals line counts dependencies")
+})
+
 const evalGraph: KnowledgeGraph = {
 	projectId: PROJECT,
 	nodes: [
