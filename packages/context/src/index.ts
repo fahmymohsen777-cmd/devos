@@ -307,6 +307,36 @@ class Ranker {
 	}
 }
 
+/**
+ * Compact the graph's structural nodes (project + language concepts,
+ * framework + package dependencies) into at most two summary lines.
+ * The project node is the one concept whose id discriminator is the
+ * bare project id; language concepts are the remaining concept nodes.
+ */
+function structuralSummaryLines(structural: readonly KnowledgeNode[]): string[] {
+	const concepts = structural.filter((n) => n.kind === "concept")
+	const dependencies = structural
+		.filter((n) => n.kind === "dependency")
+		.map((n) => n.label)
+		.sort()
+	const lines: string[] = []
+	if (concepts.length > 0) {
+		const project = concepts.find((n) => !n.id.includes("#lang:"))
+		const languages = concepts
+			.filter((n) => n !== project)
+			.map((n) => n.label)
+			.sort()
+		const head = project !== undefined ? `project ${project.label}` : "project"
+		lines.push(
+			`- ${head} · languages: ${languages.length > 0 ? languages.join(", ") : "none detected"}`,
+		)
+	}
+	if (dependencies.length > 0) {
+		lines.push(`- dependencies (${dependencies.length}): ${dependencies.join(", ")}`)
+	}
+	return lines
+}
+
 /** The file a symbol node belongs to, from its "name (kind) in file" label. */
 function symbolFile(label: string): string | undefined {
 	const marker = label.lastIndexOf(" in ")
@@ -314,10 +344,11 @@ function symbolFile(label: string): string | undefined {
 }
 
 /**
- * Render the knowledge graph as a pack fragment. Concept/dependency nodes are
- * always listed; file/symbol facts are ranked by relevance to the task text
- * (then confidence, then label) and capped, with a totals line so the model
- * knows the project's true scale even when the listing is trimmed. When a
+ * Render the knowledge graph as a pack fragment. File/symbol facts are ranked
+ * by relevance to the task text (then confidence, then label) and capped,
+ * with a totals line so the model knows the project's true scale even when
+ * the listing is trimmed; concept/dependency nodes follow as compact
+ * summary lines (v1.5 — they no longer precede the facts). When a
  * `readFile` reader is supplied, real code excerpts from the top-ranked
  * files and their one-hop import neighbors follow the listing.
  */
@@ -344,19 +375,25 @@ async function buildKnowledgeFragment(
 	})
 	const shown = rankedFacts.slice(0, MAX_FACT_LINES)
 
+	// v1.5 (live-demo issue #2): ranked facts come FIRST. Up to v1.4 every
+	// structural node was listed before them, and the language "concept"
+	// nodes carry confidence 1.00, so the top of every pack was generic
+	// noise (css, html, javascript, ...) pushing the real symbols down.
+	// Structural context is still useful, so it is compacted into two
+	// summary lines AFTER the facts instead of one line per node.
+	const fileCount = facts.filter((n) => n.kind === "file").length
+	const symbolCount = facts.filter((n) => n.kind === "symbol").length
 	const lines = [
 		"## Knowledge",
-		`- graph: ${nodes.length} nodes (files ${facts.filter((n) => n.kind === "file").length}, symbols ${facts.filter((n) => n.kind === "symbol").length}, shown ${shown.length} most relevant)`,
-		...[...structural]
-			.sort(byConfidenceThenLabel)
-			.map(
-				(node) =>
-					`- (${node.kind}) ${node.label} · confidence ${node.confidence.toFixed(2)}`,
-			),
+		// v1.5 (live-demo issue #3): every count is labelled with what it
+		// counts — graph nodes are the deduplicated view (unique symbols
+		// by file#name); `analyze` shows the raw scan counts alongside.
+		`- graph: ${nodes.length} nodes total (files ${fileCount}, unique symbols ${symbolCount}, concepts ${structural.filter((n) => n.kind === "concept").length}, dependencies ${structural.filter((n) => n.kind === "dependency").length}; listing shows the ${shown.length} most relevant files/symbols)`,
 		...shown.map(
 			(node) =>
 				`- (${node.kind}) ${node.label} · confidence ${node.confidence.toFixed(2)}`,
 		),
+		...structuralSummaryLines(structural),
 	]
 
 	if (readFile !== undefined) {
