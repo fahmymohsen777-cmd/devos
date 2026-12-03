@@ -97,11 +97,27 @@ function countRows(counts: Readonly<Record<string, number>>): Array<[string, str
 function graphRows(result: ScannerResult): Array<[string, string]> {
 	const internalImports = result.imports.filter((edge) => edge.to.kind === "internal").length
 	const externalImports = result.imports.length - internalImports
+	// v1.5 (live-demo issue #3): the raw scan counts every occurrence,
+	// while the Knowledge Graph (and therefore `pack` / `ask`) counts
+	// unique symbols (by file#name) and unique import edges (by
+	// from->to). Show both, labelled, so the commands can never appear
+	// to contradict each other.
+	const uniqueSymbols = new Set(
+		result.symbols.map((symbol) => `${String(symbol.provenance.file)}#${symbol.name}`),
+	).size
+	const uniqueImports = new Set(
+		result.imports.map(
+			(edge) =>
+				`${String(edge.from)}->${edge.to.kind === "internal" ? String(edge.to.path) : edge.to.specifier}`,
+		),
+	).size
 	return [
-		["Symbols", formatInteger(result.symbols.length)],
-		["Imports", formatInteger(result.imports.length)],
+		["Symbols (raw occurrences)", formatInteger(result.symbols.length)],
+		["Symbols (unique, as in pack/ask)", formatInteger(uniqueSymbols)],
+		["Imports (raw edges)", formatInteger(result.imports.length)],
 		["  internal", formatInteger(internalImports)],
 		["  external", formatInteger(externalImports)],
+		["Imports (unique edges, as in pack/ask)", formatInteger(uniqueImports)],
 		["Exports", formatInteger(result.exports.length)],
 	]
 }
