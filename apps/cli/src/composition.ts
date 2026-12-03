@@ -10,6 +10,7 @@
  */
 
 import path from "node:path"
+import { homedir } from "node:os"
 import { readFile } from "node:fs/promises"
 
 import { CoreEngine } from "@devos/core"
@@ -31,11 +32,22 @@ import { isErr, isOk } from "@devos/kernel"
 import type { Result } from "@devos/kernel"
 import type { ProviderResponse } from "@devos/provider-sdk"
 
-/** Directory durable snapshots live in (override with DEVOS_STORAGE_DIR). */
+/**
+ * Directory durable snapshots live in (override with DEVOS_STORAGE_DIR).
+ *
+ * v1.5: the default is anchored to the user's home directory, NOT the
+ * caller's working directory. Up to v1.4 the store lived under
+ * `process.cwd()/.devos/storage`, so Project Memory silently depended on
+ * where the command happened to be invoked from: `remember` from one
+ * directory and `recall` from another saw an empty store and reported
+ * "No memory stored for this project yet" for a project that had memory
+ * (live-demo issue #1, 2026-12-04). Memory is keyed by the project's
+ * stable id, so one per-user store serves every project from any cwd.
+ */
 export function storageDirectory(): string {
 	const override = process.env["DEVOS_STORAGE_DIR"]
 	if (override !== undefined && override.trim().length > 0) return override
-	return path.join(process.cwd(), ".devos", "storage")
+	return path.join(homedir(), ".devos", "storage")
 }
 
 /**
