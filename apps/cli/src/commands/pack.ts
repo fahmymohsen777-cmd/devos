@@ -88,8 +88,12 @@ export function registerPackCommand(program: Command, logger: Logger): void {
 			const tokens = encode(doc).length
 			if (options.out !== undefined) {
 				await writeFile(options.out, doc, "utf8")
+				// v1.5 (live-demo issue #3): label the counts — the pack
+				// lists graph counts (unique symbols / unique import
+				// edges); the raw scan totals ride along so this line can
+				// be reconciled with `analyze` at a glance.
 				logger.info(
-					`Packed ${color.bold(report.project.name)}: ${files.length} files, ${symbols.length} symbols, ${importEdges.length} imports, ~${tokens} tokens -> ${options.out}`,
+					`Packed ${color.bold(report.project.name)}: ${files.length} files, ${symbols.length} unique symbols (${report.symbols?.length ?? symbols.length} raw occurrences), ${importEdges.length} unique import edges (${report.imports?.length ?? importEdges.length} raw), ~${tokens} tokens -> ${options.out}`,
 				)
 			} else {
 				process.stdout.write(doc)
@@ -161,11 +165,11 @@ function renderPack(data: PackData): string {
 		tree,
 		"```",
 		``,
-		`## Symbols (${data.symbols.length})`,
+		`## Symbols (${data.symbols.length} unique, deduplicated by file#name)`,
 		...symbolLines.map((s) => `- ${s}`),
 		...(trimmed ? [trimmed] : []),
 		``,
-		`## Imports (${data.importEdges.length})`,
+		`## Imports (${data.importEdges.length} unique edges, deduplicated by from->to)`,
 		...data.importEdges.map((e) => `- ${e}`),
 		``,
 		`## Project Memory`,
